@@ -2,7 +2,7 @@
 // VEBOSSO EMS — Cloudinary uploads
 // Bill videos and venue pictures go to Cloudinary through UNSIGNED upload
 // presets, so no secret is ever in the app. Each preset can only add files, and
-// only into its own folder (vebosso-bills, vebosso-venues) — the app never
+// only into its own folder (vebosso-bills, vebosso-venues, vebosso-production) — the app never
 // lists, changes or deletes anything in the account. Taking a video or picture
 // off something leaves the file in Cloudinary.
 // ============================================================================
@@ -16,6 +16,8 @@ export const CLOUD_NAME = 'kdp5koc8';
 export const UPLOAD_PRESET = 'vebosso_bills_videos';
 /** Unsigned preset for venue photos and permission screenshots (folder vebosso-venues). */
 export const VENUE_IMAGE_PRESET = 'vebosso_venue_images';
+/** Unsigned preset for Production (godown stock) photos (folder vebosso-production). */
+export const PRODUCTION_IMAGE_PRESET = 'vebosso_production_images';
 
 /** Cloudinary's free plan refuses video files bigger than this. */
 export const MAX_VIDEO_BYTES = 100 * 1024 * 1024;

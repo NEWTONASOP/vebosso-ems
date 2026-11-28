@@ -107,6 +107,13 @@ export default function MemberLayout() {
             href: null,
           }}
         />
+        {/* Production orders shared with them, opened from home. */}
+        <Tabs.Screen
+          name="orders"
+          options={{
+            href: null,
+          }}
+        />
       </Tabs>
     </PermissionGate>
   );

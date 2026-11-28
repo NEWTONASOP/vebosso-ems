@@ -38,7 +38,7 @@ const ICON_MAP: Record<string, string> = {
   team: 'users', approvals: 'check-circle', settings: 'settings',
   'my-team': 'users', 'my-work': 'briefcase',
   leaves: 'umbrella', venues: 'map-pin', accounts: 'book-open', bills: 'file-text',
-  leads: 'users',
+  leads: 'users', production: 'package',
 };
 
 // Map route names to user-friendly labels
@@ -48,6 +48,7 @@ const LABEL_MAP: Record<string, string> = {
   team: 'Team', approvals: 'Approvals', settings: 'Settings',
   'my-team': 'My Team', 'my-work': 'My Work', leaves: 'Leaves',
   venues: 'Venues', accounts: 'Accounts', bills: 'Bills', leads: 'Leads',
+  production: 'Production',
 };
 
 const ROLE_LABEL: Record<Role, string> = {
@@ -211,6 +212,9 @@ export function CustomTabBar({ state, descriptors, navigation }: BottomTabBarPro
   }
 
   // ── Floating mobile tab bar (unchanged) ──────────────────────────────────────
+  // Six or more tabs (the owner's, with Production) don't fit at the usual size
+  // on a phone: tighter items, and a long label shrinks a little to fit.
+  const crowded = tabs.length > 5;
   const bottomOffset = Math.max(insets.bottom, Platform.OS === 'android' ? 12 : 16) + (isSlim ? 8 : 12);
 
   return (
@@ -247,6 +251,7 @@ export function CustomTabBar({ state, descriptors, navigation }: BottomTabBarPro
                 onPress={onPress}
                 onLongPress={onLongPress}
                 isSlim={isSlim}
+                crowded={crowded}
                 activeColor={accent.color}
                 activeSoft={accent.soft}
                 showLabel={role === 'owner'}
@@ -350,12 +355,13 @@ interface TabItemProps {
   onPress: () => void;
   onLongPress?: () => void;
   isSlim: boolean;
+  crowded?: boolean;
   activeColor: string;
   activeSoft: string;
   showLabel?: boolean;
 }
 
-function TabItem({ isFocused, label, iconName, renderIcon, onPress, onLongPress, isSlim, activeColor, activeSoft, showLabel = false }: TabItemProps) {
+function TabItem({ isFocused, label, iconName, renderIcon, onPress, onLongPress, isSlim, crowded = false, activeColor, activeSoft, showLabel = false }: TabItemProps) {
   const scale = useSharedValue(1);
 
   const animatedStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
@@ -380,12 +386,13 @@ function TabItem({ isFocused, label, iconName, renderIcon, onPress, onLongPress,
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ selected: isFocused }}
-      style={[styles.tabButton, isSlim && styles.tabButtonSlim]}
+      style={[styles.tabButton, (isSlim || crowded) && styles.tabButtonSlim]}
     >
       <Animated.View
         style={[
           styles.pillContainer,
           isSlim && styles.pillContainerSlim,
+          crowded && styles.pillContainerCrowded,
           isFocused && { backgroundColor: activeSoft },
           animatedStyle,
         ]}
@@ -394,6 +401,8 @@ function TabItem({ isFocused, label, iconName, renderIcon, onPress, onLongPress,
         {showLabel && (
           <Text
             numberOfLines={1}
+            adjustsFontSizeToFit={crowded}
+            minimumFontScale={0.8}
             style={[
               styles.tabLabel,
               isSlim && styles.tabLabelSlim,
@@ -474,6 +483,10 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     minHeight: 48,
     gap: 2,
+  },
+  pillContainerCrowded: {
+    paddingHorizontal: 4,
+    alignSelf: 'stretch',
   },
   tabLabel: {
     fontFamily: 'Inter_400Regular',

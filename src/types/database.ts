@@ -766,6 +766,84 @@ export interface SessionWithProfile extends Session {
   profiles: Pick<Profile, 'full_name' | 'employee_id'>;
 }
 
+/** A group of godown stock — Flower, Machines… (080). Owner only. */
+export interface ProductionCategory {
+  id: string;
+  name: string;
+  created_by: string | null;
+  created_at: string;
+}
+
+/** One SKU in the godown (080): a photo, a name and the stock. */
+export interface ProductionItem {
+  id: string;
+  category_id: string;
+  name: string;
+  /** Not used by the app (only a name is asked for). */
+  description: string | null;
+  stock: number;
+  photo: CloudImage | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** draft: only the owner sees it · shared: sent to its people · done: they marked it sent. */
+export type ProductionOrderStatus = 'draft' | 'shared' | 'done';
+
+/** An order for an event (081): a bill's details (no prices, only the balance) and what goes. */
+export interface ProductionOrder {
+  id: string;
+  status: ProductionOrderStatus;
+  bill_id: string | null;
+  bill_number: string | null;
+  client_name: string | null;
+  venue: string | null;
+  /** "yyyy-MM-dd" */
+  function_date: string | null;
+  event_type: string | null;
+  timing: string | null;
+  hall_floor: string | null;
+  guests: string | null;
+  phone: string | null;
+  alt_phone: string | null;
+  address: string | null;
+  /** The bill's lines, as text. */
+  bill_items: string[];
+  /** Still to collect from the client. */
+  balance: number | string | null;
+  shared_at: string | null;
+  done_at: string | null;
+  done_by_name: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+/** stock: from Production · extra: the owner's free text · added: added by the people it went to. */
+export type ProductionLineSource = 'stock' | 'extra' | 'added';
+
+/** One thing that goes with an order (081). */
+export interface ProductionOrderLine {
+  id: string;
+  order_id: string;
+  source: ProductionLineSource;
+  item_id: string | null;
+  name: string;
+  photo: CloudImage | null;
+  qty: number | null;
+  /** The owner's instruction. */
+  note: string | null;
+  checked: boolean;
+  checked_by_name: string | null;
+  checked_at: string | null;
+  /** The other side's note ("only 50 here"). */
+  reply: string | null;
+  added_by: string | null;
+  added_by_name: string | null;
+  created_at: string;
+}
+
 // ============================================================================
 // Supabase Database Type (for createClient<Database>)
 // ============================================================================

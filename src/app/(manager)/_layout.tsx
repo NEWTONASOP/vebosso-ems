@@ -149,6 +149,13 @@ export default function ManagerLayout() {
           href: null,
         }}
       />
+      {/* Production orders shared with them, opened from the dashboard. */}
+      <Tabs.Screen
+        name="orders"
+        options={{
+          href: null,
+        }}
+      />
     </Tabs>
   );
 }

@@ -1,0 +1,110 @@
+// ============================================================================
+// VEBOSSO EMS — Production (080)
+// The godown's stock as a photo catalogue: categories (Flower, Machines…) and,
+// inside each, items — one photo, a name and how many are in stock. (The
+// table also has a description column; the app doesn't use it.) Owner only; the database refuses everyone else (RLS).
+// ============================================================================
+
+import { CloudImage, ProductionCategory, ProductionItem } from '../types/database';
+import { parseSupabaseError } from './errors';
+import { supabase } from './supabase';
+
+type Result<T = undefined> = { success: true; data: T } | { success: false; error: string };
+
+const fail = (error: unknown): { success: false; error: string } => ({
+  success: false,
+  error: parseSupabaseError(error),
+});
+
+/** Two categories can't share a name (any case); say so plainly. */
+const nameTaken = (error: { code?: string } | null) => error?.code === '23505';
+
+export async function fetchProductionCategories(): Promise<Result<ProductionCategory[]>> {
+  const { data, error } = await supabase.from('production_categories').select('*').order('name');
+  if (error) return fail(error);
+  return { success: true, data: (data || []) as ProductionCategory[] };
+}
+
+export async function addProductionCategory(name: string): Promise<Result<ProductionCategory>> {
+  const clean = name.trim().slice(0, 80);
+  if (!clean) return { success: false, error: 'Enter a name' };
+  const { data, error } = await supabase.from('production_categories').insert({ name: clean }).select().single();
+  if (nameTaken(error)) return { success: false, error: `There is already a category called ${clean}` };
+  if (error) return fail(error);
+  return { success: true, data: data as ProductionCategory };
+}
+
+export async function renameProductionCategory(id: string, name: string): Promise<Result<ProductionCategory>> {
+  const clean = name.trim().slice(0, 80);
+  if (!clean) return { success: false, error: 'Enter a name' };
+  const { data, error } = await supabase.from('production_categories').update({ name: clean }).eq('id', id).select().single();
+  if (nameTaken(error)) return { success: false, error: `There is already a category called ${clean}` };
+  if (error) return fail(error);
+  return { success: true, data: data as ProductionCategory };
+}
+
+/** Only an empty category can go (the database refuses otherwise). */
+export async function deleteProductionCategory(id: string): Promise<Result> {
+  const { error } = await supabase.from('production_categories').delete().eq('id', id);
+  if (error?.code === '23503') return { success: false, error: 'Remove the items in it first' };
+  if (error) return fail(error);
+  return { success: true, data: undefined };
+}
+
+/** Every item, or only one category's. Newest first. */
+export async function fetchProductionItems(categoryId?: string): Promise<Result<ProductionItem[]>> {
+  let q = supabase.from('production_items').select('*');
+  if (categoryId) q = q.eq('category_id', categoryId);
+  const { data, error } = await q.order('created_at', { ascending: false });
+  if (error) return fail(error);
+  return { success: true, data: (data || []) as ProductionItem[] };
+}
+
+export interface ProductionItemInput {
+  category_id: string;
+  name: string;
+  stock: number;
+  photo: CloudImage | null;
+}
+
+function clean(input: ProductionItemInput) {
+  return {
+    category_id: input.category_id,
+    name: input.name.trim().slice(0, 120),
+    stock: Math.max(0, Math.floor(input.stock) || 0),
+    photo: input.photo,
+  };
+}
+
+export async function addProductionItem(input: ProductionItemInput): Promise<Result<ProductionItem>> {
+  const row = clean(input);
+  if (!row.name) return { success: false, error: 'Enter a name' };
+  const { data, error } = await supabase.from('production_items').insert(row).select().single();
+  if (error) return fail(error);
+  return { success: true, data: data as ProductionItem };
+}
+
+export async function updateProductionItem(id: string, input: ProductionItemInput): Promise<Result<ProductionItem>> {
+  const row = clean(input);
+  if (!row.name) return { success: false, error: 'Enter a name' };
+  const { data, error } = await supabase.from('production_items').update(row).eq('id', id).select().single();
+  if (error) return fail(error);
+  return { success: true, data: data as ProductionItem };
+}
+
+/**
+ * + / − on the stock. Done in the database in one step, so quick taps never
+ * overwrite each other; it never goes below 0. Returns the item as saved.
+ */
+export async function adjustProductionStock(id: string, delta: number): Promise<Result<ProductionItem>> {
+  const { data, error } = await supabase.rpc('adjust_production_stock', { p_item: id, p_delta: delta });
+  if (error) return fail(error);
+  return { success: true, data: data as ProductionItem };
+}
+
+/** The photo stays in Cloudinary (the app never deletes there). */
+export async function deleteProductionItem(id: string): Promise<Result> {
+  const { error } = await supabase.from('production_items').delete().eq('id', id);
+  if (error) return fail(error);
+  return { success: true, data: undefined };
+}

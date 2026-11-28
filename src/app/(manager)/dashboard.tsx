@@ -25,6 +25,7 @@ import { VOICE_TASK_TITLE } from '../../components/MemberTasksSheet';
 import { uploadVoiceNote, VoiceClip } from '../../lib/voice';
 import { FeatureShortcut } from '../../components/FeatureShortcut';
 import { VenuesShortcut } from '../../components/VenuesShortcut';
+import { OrdersShortcut } from '../../components/OrdersList';
 import { BugReportButton } from '../../components/BugReportButton';
 import { NotificationBell } from '../../components/NotificationBell';
 import { QuickActionCard } from '../../components/QuickActionCard';
@@ -543,6 +544,7 @@ export default function ManagerDashboard() {
       <View style={styles.messageRow}>
         <MessageButtons onMessage={setSnackMessage} />
         <VenuesShortcut role="manager" />
+        <OrdersShortcut role="manager" />
         <FeatureShortcut feature="bills" role="manager" />
         <FeatureShortcut feature="accounts" role="manager" />
         <FeatureShortcut feature="leads" role="manager" />

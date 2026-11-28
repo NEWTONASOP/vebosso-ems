@@ -2,19 +2,21 @@
 // VEBOSSO EMS — Member attendance panel
 // The date rail + day summary + timeline from the Attendance screen, reusable
 // wherever one person is already in focus (team member sheets), so past days
-// can be reviewed without leaving for the Attendance tab.
+// can be reviewed without leaving for the Attendance tab. With `showMonthView`,
+// a Day / Month switch: Month shows the whole month as one table, with a PDF.
 // ============================================================================
 
 import { leaveCovers } from '../lib/leaveDates';
 import { format, isSameDay, startOfMonth } from 'date-fns';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 import { DateRail } from './DateRail';
 import { DayAction, DayHeaderCard } from './DayHeaderCard';
 import { DayTimeline } from './DayTimeline';
 import { InlineError } from './InlineError';
 import { MemberLocationSection } from './MemberLocationSection';
+import { MonthAttendanceTable } from './MonthAttendanceTable';
 import { WorkLogDetail } from './WorkLogDetail';
 import { AppTheme as T } from '../constants/theme';
 import {
@@ -52,6 +54,10 @@ interface MemberAttendancePanelProps {
   footer?: (selectedDate: Date) => React.ReactNode;
   /** Rendered between the calendar and the day's log, e.g. "Allow edit". */
   dayAction?: (selectedDate: Date) => React.ReactNode;
+  /** A Day / Month switch; Month is the whole month as a table (and PDF). */
+  showMonthView?: boolean;
+  /** Section heading; the Day / Month switch sits on its right. */
+  heading?: React.ReactNode;
 }
 
 /** A day counts as worked once the person checked in and it wasn't rejected. */
@@ -67,6 +73,8 @@ export function MemberAttendancePanel({
   showWorkedCount = false,
   footer,
   dayAction,
+  showMonthView = false,
+  heading,
 }: MemberAttendancePanelProps) {
   const { fetchWorkHistory, fetchCompletedTasksInRange, fetchLeaveInRange } = useWorkStore(useShallow((s) => ({ fetchWorkHistory: s.fetchWorkHistory, fetchCompletedTasksInRange: s.fetchCompletedTasksInRange, fetchLeaveInRange: s.fetchLeaveInRange })));
 
@@ -78,6 +86,7 @@ export function MemberAttendancePanel({
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [detailVisible, setDetailVisible] = useState(false);
+  const [view, setView] = useState<'day' | 'month'>('day');
 
   const selectedKey = KEY(selectedDate);
 
@@ -152,8 +161,55 @@ export function MemberAttendancePanel({
 
   const dayActions: DayAction[] = [];
 
+  const switchButtons = showMonthView ? (
+    <View style={styles.switch}>
+      {(['day', 'month'] as const).map((v) => (
+        <Pressable
+          key={v}
+          onPress={() => setView(v)}
+          style={[styles.switchBtn, view === v && styles.switchOn]}
+          accessibilityRole="tab"
+          accessibilityState={{ selected: view === v }}
+        >
+          <Text style={[styles.switchText, view === v && styles.switchTextOn]}>{v === 'day' ? 'Day' : 'Month'}</Text>
+        </Pressable>
+      ))}
+    </View>
+  ) : null;
+  const viewSwitch =
+    heading || switchButtons ? (
+      <View style={styles.headRow}>
+        <View style={{ flex: 1 }}>{heading}</View>
+        {switchButtons}
+      </View>
+    ) : null;
+
+  if (view === 'month') {
+    return (
+      <View>
+        {viewSwitch}
+        {error ? (
+          <View style={styles.errorPad}>
+            <InlineError message={error} onRetry={load} compact />
+          </View>
+        ) : null}
+        <MonthAttendanceTable
+          personId={memberId}
+          personName={memberName ?? 'Attendance'}
+          month={visibleMonth}
+          onChangeMonth={setVisibleMonth}
+          logs={workLogs}
+          leaves={leaves}
+          loading={isLoading}
+        />
+        {footer ? footer(selectedDate) : null}
+      </View>
+    );
+  }
+
   return (
     <View>
+      {viewSwitch}
       <DateRail
         selectedDate={selectedDate}
         onSelectDate={setSelectedDate}
@@ -235,6 +291,12 @@ export function MemberAttendancePanel({
 }
 
 const styles = StyleSheet.create({
+  headRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 10 },
+  switch: { flexDirection: 'row', backgroundColor: T.soft2, borderRadius: 11, padding: 3, gap: 3 },
+  switchBtn: { height: 30, paddingHorizontal: 16, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  switchOn: { backgroundColor: T.card },
+  switchText: { fontFamily: 'Inter_600SemiBold', fontSize: 13, color: T.inkSoft },
+  switchTextOn: { color: T.ink },
   railGap: {
     height: 14,
   },

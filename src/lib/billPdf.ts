@@ -63,7 +63,8 @@ async function toDataUri(url: string, mime = 'image/jpeg'): Promise<string | nul
 }
 
 const assetCache = new Map<number, string | null>();
-async function assetDataUri(moduleId: number): Promise<string | null> {
+/** A picture bundled with the app, embedded in the PDF (also used by the attendance PDF). */
+export async function assetDataUri(moduleId: number): Promise<string | null> {
   if (assetCache.has(moduleId)) return assetCache.get(moduleId) ?? null;
   const asset = Asset.fromModule(moduleId);
   await asset.downloadAsync();

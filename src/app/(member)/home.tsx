@@ -16,6 +16,7 @@ import { MessageButtons } from '../../components/MessageButtons';
 import { SentBackNotice } from '../../components/SentBackNotice';
 import { FeatureShortcut } from '../../components/FeatureShortcut';
 import { VenuesShortcut } from '../../components/VenuesShortcut';
+import { OrdersShortcut } from '../../components/OrdersList';
 import { StatusCardSkeleton } from '../../components/LoadingSkeleton';
 import { BugReportButton } from '../../components/BugReportButton';
 import { NotificationBell } from '../../components/NotificationBell';
@@ -452,6 +453,7 @@ export default function MemberHomeScreen() {
           <View style={styles.messageRow}>
             <MessageButtons onMessage={setSnackMessage} />
             <VenuesShortcut role="member" />
+            <OrdersShortcut role="member" />
             <FeatureShortcut feature="bills" role="member" />
             <FeatureShortcut feature="accounts" role="member" />
             <FeatureShortcut feature="leads" role="member" />

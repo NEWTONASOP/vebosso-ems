@@ -155,14 +155,15 @@ export function MemberActionsModal({
           <OwnerNoteCard userId={member.id} firstName={firstName} />
 
           {/* 1. Attendance — calendar, the day's log, then per-day extras */}
-          <Text style={styles.sectionTitle}>Attendance</Text>
           <MemberAttendancePanel
+            heading={<Text style={[styles.sectionTitle, { marginBottom: 0 }]}>Attendance</Text>}
             memberId={member.id}
             memberName={member.full_name}
             accentColor={RoleAccent.owner.color}
             enableDetailSheet={false}
             showDayHeader={false}
             showWorkedCount
+            showMonthView
             dayAction={(date) => (
               <BackfillGrantBar memberId={member.id} memberName={member.full_name} date={date} />
             )}

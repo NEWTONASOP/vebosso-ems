@@ -128,6 +128,11 @@ export function notificationTarget(role: Role | null | undefined, data: Data): N
       return owner ? { pathname: '/(owner)/settings/bug-reports' } : home(role);
     case 'venue_added':
       return { pathname: `${group}/venues` };
+    case 'production_order': {
+      const id = typeof data?.order_id === 'string' ? data.order_id : '';
+      if (owner) return id ? { pathname: `/(owner)/production/order/${id}` } : { pathname: '/(owner)/production' };
+      return id ? { pathname: `${group}/orders/${id}` } : { pathname: `${group}/orders` };
+    }
     case 'manager_assigned':
     case 'feature_access':
       return home(role);

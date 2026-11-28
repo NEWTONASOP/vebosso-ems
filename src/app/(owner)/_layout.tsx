@@ -74,6 +74,15 @@ export default function OwnerLayout() {
         }}
       />
       <Tabs.Screen
+        name="production"
+        options={{
+          title: 'Production',
+          tabBarIcon: ({ color, size }) => (
+            <Feather name="package" color={color} size={size} />
+          ),
+        }}
+      />
+      <Tabs.Screen
         name="accounts"
         options={{
           title: 'Accounts',
