@@ -47,7 +47,8 @@ import { telUrl } from '../lib/venues';
 import { useAuthStore } from '../store/authStore';
 import { ProductionOrderLine } from '../types/database';
 import { ImageViewerModal } from './ImageViewerModal';
-import { OwnerLineSheet, ReplySheet, TheirLineSheet } from './OrderLineSheets';
+import { OwnerLineSheet, ReplySheet, TheirLineSheet, WhatsAppSheet } from './OrderLineSheets';
+import { sendOrderOnWhatsApp } from '../lib/orderPdf';
 import { BillPickerSheet, PeoplePickerSheet, ProductionPickerSheet } from './OrderPickers';
 
 type Sheet =
@@ -57,7 +58,8 @@ type Sheet =
   | { kind: 'extra' }
   | { kind: 'line'; line: ProductionOrderLine }
   | { kind: 'reply'; line: ProductionOrderLine }
-  | { kind: 'theirs' };
+  | { kind: 'theirs' }
+  | { kind: 'whatsapp' };
 
 export function OrderScreen({ backTo }: { backTo: string }) {
   const router = useRouter();
@@ -297,6 +299,14 @@ export function OrderScreen({ backTo }: { backTo: string }) {
               }
               contentStyle={styles.menu}
             >
+              <Menu.Item
+                leadingIcon="whatsapp"
+                title="Send on WhatsApp"
+                onPress={() => {
+                  setMenuOpen(false);
+                  setSheet({ kind: 'whatsapp' });
+                }}
+              />
               <Menu.Item
                 leadingIcon="trash-can-outline"
                 title="Delete order"
@@ -550,6 +560,20 @@ export function OrderScreen({ backTo }: { backTo: string }) {
             if (!res.success) return res.error;
             putLine(res.data);
             return null;
+          }}
+        />
+      ) : null}
+
+      {sheet?.kind === 'whatsapp' ? (
+        <WhatsAppSheet
+          onDismiss={() => setSheet(null)}
+          onSend={async (phone) => {
+            try {
+              await sendOrderOnWhatsApp(order, lines, phone);
+              return null;
+            } catch (e: any) {
+              return e?.message || 'Could not send the order';
+            }
           }}
         />
       ) : null}

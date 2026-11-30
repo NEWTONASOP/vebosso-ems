@@ -1,8 +1,9 @@
 // ============================================================================
 // VEBOSSO EMS — Add / edit one Production item
-// The photo (camera or gallery; the file picker on the web), a name and how
-// many are in stock. The photo is shrunk and sent to
-// Cloudinary as soon as it is picked; Save writes the item.
+// One photo and one video (each from the camera or the gallery; the file
+// picker on the web), a name, how many are in stock, and the category it is
+// in — change that to move the item. Photo and video go to Cloudinary as soon
+// as they are picked; Save writes the item.
 // ============================================================================
 
 import { Feather } from '@expo/vector-icons';
@@ -13,18 +14,21 @@ import { ActivityIndicator, Platform, Pressable, StyleSheet, View } from 'react-
 import { Text } from 'react-native-paper';
 import { AppTheme as T } from '../constants/theme';
 import { Alert } from '../lib/alert';
-import { PRODUCTION_IMAGE_PRESET, uploadImage } from '../lib/cloudinary';
+import { PRODUCTION_IMAGE_PRESET, uploadBillVideo, uploadImage, videoLength, videoThumb } from '../lib/cloudinary';
 import { addProductionItem, deleteProductionItem, updateProductionItem } from '../lib/production';
 import { useAuthStore } from '../store/authStore';
-import { CloudImage, ProductionItem } from '../types/database';
+import { BillVideo, CloudImage, ProductionCategory, ProductionItem } from '../types/database';
 import { ImageViewerModal } from './ImageViewerModal';
 import { PaperOutlinedField } from './PaperOutlinedField';
 import { SheetFrame } from './SheetFrame';
+import { VideoPlayerModal } from './VideoPlayerModal';
+
+type Kind = 'photo' | 'video';
 
 export function ProductionItemSheet({
   item,
   categoryId,
-  categoryName,
+  categories,
   onDismiss,
   onSaved,
   onDeleted,
@@ -32,7 +36,8 @@ export function ProductionItemSheet({
   /** null: a new item in `categoryId`. */
   item: ProductionItem | null;
   categoryId: string;
-  categoryName: string;
+  /** Every category, so the item can be moved to another. */
+  categories: ProductionCategory[];
   onDismiss: () => void;
   onSaved: (item: ProductionItem, isNew: boolean) => void;
   onDeleted: (id: string) => void;
@@ -42,42 +47,68 @@ export function ProductionItemSheet({
   const [name, setName] = useState(item?.name ?? '');
   const [stock, setStock] = useState(item ? String(item.stock) : '');
   const [photo, setPhoto] = useState<CloudImage | null>(item?.photo ?? null);
-  const [uploading, setUploading] = useState(false);
+  const [video, setVideo] = useState<BillVideo | null>(item?.video ?? null);
+  const [category, setCategory] = useState(item?.category_id ?? categoryId);
+  const [choosingCategory, setChoosingCategory] = useState(false);
+  const [busy, setBusy] = useState<{ kind: Kind; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const [viewing, setViewing] = useState(false);
+  const [viewing, setViewing] = useState<Kind | null>(null);
 
-  const pick = async (source: 'library' | 'camera') => {
+  const categoryName = categories.find((c) => c.id === category)?.name ?? '';
+
+  const pick = async (kind: Kind, source: 'library' | 'camera') => {
     setError('');
     try {
       const perm =
         source === 'camera' ? await ImagePicker.requestCameraPermissionsAsync() : await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (perm.status !== 'granted') return setError('Permission is needed to add a photo');
+      if (perm.status !== 'granted') return setError(`Permission is needed to add a ${kind}`);
+      const mediaTypes = kind === 'photo' ? 'images' : 'videos';
       const res =
         source === 'camera'
-          ? await ImagePicker.launchCameraAsync({ quality: 0.8 })
-          : await ImagePicker.launchImageLibraryAsync({ mediaTypes: 'images', quality: 0.8 });
+          ? await ImagePicker.launchCameraAsync({ mediaTypes, quality: 0.8, videoMaxDuration: 120 })
+          : await ImagePicker.launchImageLibraryAsync({ mediaTypes, quality: 0.8 });
       if (res.canceled || !res.assets?.length) return;
-      setUploading(true);
-      const up = await uploadImage(res.assets[0].uri, myName, PRODUCTION_IMAGE_PRESET);
-      if (up.success) setPhoto(up.data);
-      else setError(up.error);
+      const a = res.assets[0];
+      if (kind === 'photo') {
+        setBusy({ kind, text: 'Uploading…' });
+        const up = await uploadImage(a.uri, myName, PRODUCTION_IMAGE_PRESET);
+        if (up.success) setPhoto(up.data);
+        else setError(up.error);
+      } else {
+        setBusy({ kind, text: 'Preparing…' });
+        const up = await uploadBillVideo(
+          a.uri,
+          { name: a.fileName, bytes: a.fileSize, duration: a.duration },
+          (s) => setBusy({ kind, text: s === 'compressing' ? 'Shrinking…' : 'Uploading…' }),
+          PRODUCTION_IMAGE_PRESET,
+        );
+        if (up.success) setVideo(up.data);
+        else setError(up.error);
+      }
     } catch (e: any) {
-      setError(e?.message || 'Could not add the photo');
+      setError(e?.message || `Could not add the ${kind}`);
     } finally {
-      setUploading(false);
+      setBusy(null);
     }
   };
 
-  /** Phone: camera or gallery. Web: the file picker only. */
-  const choosePhoto = () => {
-    if (Platform.OS === 'web') return void pick('library');
-    Alert.alert(photo ? 'Change photo' : 'Add photo', undefined, [
-      { text: 'Take a photo', onPress: () => void pick('camera') },
-      { text: 'Choose from gallery', onPress: () => void pick('library') },
+  /** Phone: camera or gallery. Web: the file picker. */
+  const choose = (kind: Kind) => {
+    if (Platform.OS === 'web') return void pick(kind, 'library');
+    const has = kind === 'photo' ? !!photo : !!video;
+    Alert.alert(has ? `Change ${kind}` : `Add ${kind}`, undefined, [
+      { text: kind === 'photo' ? 'Take a photo' : 'Record a video', onPress: () => void pick(kind, 'camera') },
+      { text: 'Choose from gallery', onPress: () => void pick(kind, 'library') },
       { text: 'Cancel', style: 'cancel' },
     ]);
   };
+
+  const remove = (kind: Kind) =>
+    Alert.alert(`Remove the ${kind}?`, undefined, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Remove', style: 'destructive', onPress: () => (kind === 'photo' ? setPhoto(null) : setVideo(null)) },
+    ]);
 
   const save = async () => {
     setError('');
@@ -85,7 +116,7 @@ export function ProductionItemSheet({
     const count = stock.trim() === '' ? 0 : Number(stock.trim());
     if (!Number.isInteger(count) || count < 0) return setError('Stock must be a whole number, 0 or more');
     setSaving(true);
-    const input = { category_id: item?.category_id ?? categoryId, name, stock: count, photo };
+    const input = { category_id: category, name, stock: count, photo, video, hadVideo: !!item?.video };
     const res = item ? await updateProductionItem(item.id, input) : await addProductionItem(input);
     setSaving(false);
     if (!res.success) return setError(res.error);
@@ -110,6 +141,53 @@ export function ProductionItemSheet({
     ]);
   };
 
+  const tile = (kind: Kind) => {
+    const working = busy?.kind === kind;
+    const filled = kind === 'photo' ? photo : video;
+    return (
+      <View style={styles.tileWrap}>
+        {filled ? (
+          <Pressable onPress={() => setViewing(kind)} accessibilityRole="imagebutton" accessibilityLabel={kind === 'photo' ? 'Open photo' : 'Play video'}>
+            <Image
+              source={{ uri: kind === 'photo' ? photo!.url : videoThumb(video!, 400) }}
+              style={styles.tile}
+              contentFit="cover"
+            />
+            {kind === 'video' ? (
+              <View style={styles.playWrap} pointerEvents="none">
+                <View style={styles.play}>
+                  <Feather name="play" size={18} color={T.white} />
+                </View>
+                {video!.duration ? <Text style={styles.length}>{videoLength(video!.duration)}</Text> : null}
+              </View>
+            ) : null}
+          </Pressable>
+        ) : (
+          <Pressable
+            style={[styles.tile, styles.empty]}
+            onPress={() => choose(kind)}
+            disabled={!!busy}
+            accessibilityRole="button"
+            accessibilityLabel={kind === 'photo' ? 'Add photo' : 'Add video'}
+          >
+            {working ? <ActivityIndicator color={T.inkSoft} /> : <Feather name={kind === 'photo' ? 'camera' : 'video'} size={22} color={T.inkSoft} />}
+            <Text style={styles.emptyText}>{working ? busy!.text : kind === 'photo' ? 'Add photo' : 'Add video'}</Text>
+          </Pressable>
+        )}
+        {filled ? (
+          <View style={styles.tileActions}>
+            <Pressable onPress={() => choose(kind)} disabled={!!busy} hitSlop={6}>
+              <Text style={styles.link}>{working ? busy!.text : 'Change'}</Text>
+            </Pressable>
+            <Pressable onPress={() => remove(kind)} disabled={!!busy} hitSlop={6}>
+              <Text style={[styles.link, { color: T.coral }]}>Remove</Text>
+            </Pressable>
+          </View>
+        ) : null}
+      </View>
+    );
+  };
+
   return (
     <SheetFrame
       visible
@@ -125,28 +203,16 @@ export function ProductionItemSheet({
               <Text style={[styles.btnText, { color: T.coral }]}>Delete</Text>
             </Pressable>
           ) : null}
-          <Pressable style={[styles.btn, styles.saveBtn]} onPress={() => void save()} disabled={saving || uploading}>
+          <Pressable style={[styles.btn, styles.saveBtn]} onPress={() => void save()} disabled={saving || !!busy}>
             {saving ? <ActivityIndicator color={T.white} /> : <Text style={[styles.btnText, { color: T.white }]}>{item ? 'Save' : 'Add item'}</Text>}
           </Pressable>
         </View>
       }
     >
-      {photo ? (
-        <View>
-          <Pressable onPress={() => setViewing(true)} accessibilityRole="imagebutton" accessibilityLabel="Open photo">
-            <Image source={{ uri: photo.url }} style={styles.photo} contentFit="cover" />
-          </Pressable>
-          <Pressable onPress={choosePhoto} disabled={uploading} style={styles.change} hitSlop={6}>
-            {uploading ? <ActivityIndicator size="small" color={T.inkSoft} /> : <Feather name="camera" size={14} color={T.ink} />}
-            <Text style={styles.changeText}>{uploading ? 'Uploading…' : 'Change photo'}</Text>
-          </Pressable>
-        </View>
-      ) : (
-        <Pressable style={styles.addPhoto} onPress={choosePhoto} disabled={uploading} accessibilityRole="button" accessibilityLabel="Add photo">
-          {uploading ? <ActivityIndicator color={T.inkSoft} /> : <Feather name="camera" size={22} color={T.inkSoft} />}
-          <Text style={styles.addPhotoText}>{uploading ? 'Uploading…' : 'Add photo'}</Text>
-        </Pressable>
-      )}
+      <View style={styles.media}>
+        {tile('photo')}
+        {tile('video')}
+      </View>
 
       <PaperOutlinedField label="Name" defaultValue={item?.name ?? ''} onChangeText={setName} maxLength={120} style={styles.field} />
       <PaperOutlinedField
@@ -158,29 +224,89 @@ export function ProductionItemSheet({
         style={styles.field}
       />
 
+      {/* Category: change it to move the item. */}
+      <Pressable
+        onPress={() => setChoosingCategory((o) => !o)}
+        style={styles.categoryRow}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: choosingCategory }}
+      >
+        <Text style={styles.categoryLabel}>Category</Text>
+        <Text style={styles.categoryValue} numberOfLines={1}>
+          {categoryName}
+        </Text>
+        <Feather name={choosingCategory ? 'chevron-up' : 'chevron-down'} size={16} color={T.mute} />
+      </Pressable>
+      {choosingCategory ? (
+        <View style={styles.categoryList}>
+          {categories.map((c) => (
+            <Pressable
+              key={c.id}
+              onPress={() => {
+                setCategory(c.id);
+                setChoosingCategory(false);
+              }}
+              style={[styles.categoryOption, c.id === category && styles.categoryOn]}
+              accessibilityRole="radio"
+              accessibilityState={{ checked: c.id === category }}
+            >
+              <Text style={styles.categoryOptionText}>{c.name}</Text>
+              {c.id === category ? <Feather name="check" size={15} color={T.ink} /> : null}
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
+      {item && category !== item.category_id ? <Text style={styles.moveNote}>Saving moves it to {categoryName}.</Text> : null}
+
       {error ? <Text style={styles.error}>{error}</Text> : null}
-      <ImageViewerModal uri={viewing && photo ? photo.url : null} title={name} onDismiss={() => setViewing(false)} />
+      <ImageViewerModal uri={viewing === 'photo' && photo ? photo.url : null} title={name} onDismiss={() => setViewing(null)} />
+      <VideoPlayerModal uri={viewing === 'video' && video ? video.url : null} title={name} onDismiss={() => setViewing(null)} />
     </SheetFrame>
   );
 }
 
 const styles = StyleSheet.create({
-  photo: { width: '100%', height: 220, borderRadius: 14, backgroundColor: T.soft },
-  change: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', paddingVertical: 8 },
-  changeText: { fontFamily: 'Inter_600SemiBold', fontSize: 13, color: T.ink },
-  addPhoto: {
-    height: 140,
-    borderRadius: 14,
-    borderWidth: 1.5,
-    borderStyle: 'dashed',
-    borderColor: T.soft2,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    marginBottom: 4,
+  media: { flexDirection: 'row', gap: 10 },
+  tileWrap: { flex: 1 },
+  tile: { width: '100%', height: 150, borderRadius: 14, backgroundColor: T.soft },
+  empty: { borderWidth: 1.5, borderStyle: 'dashed', borderColor: T.soft2, backgroundColor: T.card, alignItems: 'center', justifyContent: 'center', gap: 6 },
+  emptyText: { fontFamily: 'Inter_600SemiBold', fontSize: 13, color: T.inkSoft },
+  playWrap: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, alignItems: 'center', justifyContent: 'center' },
+  play: { width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' },
+  length: {
+    position: 'absolute',
+    right: 8,
+    bottom: 8,
+    fontFamily: 'Inter_600SemiBold',
+    fontSize: 11,
+    color: T.white,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+    overflow: 'hidden',
   },
-  addPhotoText: { fontFamily: 'Inter_600SemiBold', fontSize: 13.5, color: T.inkSoft },
+  tileActions: { flexDirection: 'row', gap: 16, paddingTop: 6, paddingHorizontal: 2 },
+  link: { fontFamily: 'Inter_600SemiBold', fontSize: 13, color: T.ink },
   field: { marginTop: 8 },
+  categoryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 10,
+    height: 50,
+    paddingHorizontal: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: T.soft2,
+  },
+  categoryLabel: { fontFamily: 'Inter_400Regular', fontSize: 13, color: T.mute },
+  categoryValue: { flex: 1, fontFamily: 'Inter_600SemiBold', fontSize: 15, color: T.ink },
+  categoryList: { marginTop: 6, borderRadius: 14, backgroundColor: T.soft, padding: 4 },
+  categoryOption: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 10, paddingHorizontal: 12, borderRadius: 10 },
+  categoryOn: { backgroundColor: T.card },
+  categoryOptionText: { fontFamily: 'Inter_500Medium', fontSize: 14.5, color: T.ink },
+  moveNote: { fontFamily: 'Inter_500Medium', fontSize: 12.5, color: T.blue, marginTop: 6 },
   error: { fontFamily: 'Inter_500Medium', fontSize: 13, color: T.coral, marginTop: 8 },
   actions: { flexDirection: 'row', gap: 8 },
   btn: { flex: 1, height: 46, borderRadius: 999, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 },

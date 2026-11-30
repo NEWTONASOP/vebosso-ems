@@ -783,6 +783,8 @@ export interface ProductionItem {
   description: string | null;
   stock: number;
   photo: CloudImage | null;
+  /** One video (082); missing before 082 is run. */
+  video?: BillVideo | null;
   created_by: string | null;
   created_at: string;
   updated_at: string;

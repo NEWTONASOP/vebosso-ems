@@ -28,6 +28,7 @@ import { ExpensesSheet } from './ExpensesSheet';
 import { MemberActionsModal, MemberDialog } from './MemberActionsModal';
 import { MemberTasksSheet } from './MemberTasksSheet';
 import { SalarySheet } from './SalarySheet';
+import { SalarySlipsSheet } from './SalarySlipsSheet';
 
 interface OwnerMemberMenuProps {
   /** The tapped member; null keeps everything closed. */
@@ -243,6 +244,10 @@ export function OwnerMemberMenu({ member, onClose, onMessage, initialDialog = nu
           mode="owner"
           ownerId={profile.id}
         />
+      ) : null}
+
+      {dialog === 'slips' ? (
+        <SalarySlipsSheet onDismiss={() => setDialog(null)} userId={member.id} userName={member.full_name} mode="owner" />
       ) : null}
 
       {dialog === 'expenses' && profile?.id ? (

@@ -317,7 +317,7 @@ export default function ProductionScreen() {
         <ProductionItemSheet
           item={openItem}
           categoryId={openItem.category_id}
-          categoryName={categoryName(openItem.category_id) ?? ''}
+          categories={categories}
           onDismiss={() => setOpenItem(null)}
           onSaved={(saved) => setItems((list) => list.map((x) => (x.id === saved.id ? saved : x)))}
           onDeleted={(id) => {

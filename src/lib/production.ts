@@ -5,7 +5,7 @@
 // table also has a description column; the app doesn't use it.) Owner only; the database refuses everyone else (RLS).
 // ============================================================================
 
-import { CloudImage, ProductionCategory, ProductionItem } from '../types/database';
+import { BillVideo, CloudImage, ProductionCategory, ProductionItem } from '../types/database';
 import { parseSupabaseError } from './errors';
 import { supabase } from './supabase';
 
@@ -65,15 +65,21 @@ export interface ProductionItemInput {
   name: string;
   stock: number;
   photo: CloudImage | null;
+  video: BillVideo | null;
+  /** The item had a video when the sheet opened (so clearing it is saved). */
+  hadVideo?: boolean;
 }
 
 function clean(input: ProductionItemInput) {
-  return {
+  const row: Record<string, unknown> = {
     category_id: input.category_id,
     name: input.name.trim().slice(0, 120),
     stock: Math.max(0, Math.floor(input.stock) || 0),
     photo: input.photo,
   };
+  // Only sent when there is (or was) a video, so items still save before 082 is run.
+  if (input.video || input.hadVideo) row.video = input.video;
+  return row as { category_id: string; name: string; stock: number; photo: CloudImage | null; video?: BillVideo | null };
 }
 
 export async function addProductionItem(input: ProductionItemInput): Promise<Result<ProductionItem>> {

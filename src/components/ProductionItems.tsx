@@ -92,6 +92,11 @@ function ItemCard({
             <Feather name="image" size={22} color={T.mute} />
           </View>
         )}
+        {item.video ? (
+          <View style={styles.videoMark} accessibilityLabel="Has a video">
+            <Feather name="video" size={12} color={T.white} />
+          </View>
+        ) : null}
         <View style={styles.text}>
           <Text style={styles.name} numberOfLines={2}>
             {item.name}
@@ -136,6 +141,17 @@ const styles = StyleSheet.create({
   card: { ...screenChrome.card, borderRadius: 16, overflow: 'hidden' },
   photo: { width: '100%', backgroundColor: T.soft },
   noPhoto: { alignItems: 'center', justifyContent: 'center' },
+  videoMark: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   text: { paddingHorizontal: 10, paddingTop: 8 },
   name: { fontFamily: 'Inter_600SemiBold', fontSize: 14, color: T.ink },
   meta: { fontFamily: 'Inter_400Regular', fontSize: 12, color: T.mute, marginTop: 1 },

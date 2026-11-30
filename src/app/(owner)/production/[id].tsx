@@ -20,6 +20,7 @@ export default function ProductionCategoryScreen() {
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
   const [category, setCategory] = useState<ProductionCategory | null>(null);
+  const [categories, setCategories] = useState<ProductionCategory[]>([]);
   const [items, setItems] = useState<ProductionItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -31,7 +32,10 @@ export default function ProductionCategoryScreen() {
   const load = useCallback(async () => {
     if (!id) return;
     const [cats, list] = await Promise.all([fetchProductionCategories(), fetchProductionItems(id)]);
-    if (cats.success) setCategory(cats.data.find((c) => c.id === id) ?? null);
+    if (cats.success) {
+      setCategories(cats.data);
+      setCategory(cats.data.find((c) => c.id === id) ?? null);
+    }
     if (list.success) setItems(list.data);
     setError(!cats.success ? cats.error : !list.success ? list.error : '');
     setIsLoading(false);
@@ -132,9 +136,15 @@ export default function ProductionCategoryScreen() {
         <ProductionItemSheet
           item={sheetFor === 'new' ? null : sheetFor}
           categoryId={category.id}
-          categoryName={category.name}
+          categories={categories}
           onDismiss={() => setSheetFor(null)}
           onSaved={(saved, isNew) => {
+            // Moved to another category: it leaves this list.
+            if (saved.category_id !== category.id) {
+              setItems((list) => list.filter((x) => x.id !== saved.id));
+              setSnack(`Moved to ${categories.find((c) => c.id === saved.category_id)?.name ?? 'another category'}`);
+              return;
+            }
             setItems((list) => (isNew ? [saved, ...list] : list.map((x) => (x.id === saved.id ? saved : x))));
             setSnack(isNew ? `${saved.name} added` : 'Saved');
           }}

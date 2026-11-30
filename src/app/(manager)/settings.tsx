@@ -15,6 +15,7 @@ import { EmployeeDetailsSheet } from '../../components/EmployeeDetailsSheet';
 import { ExpensesSheet } from '../../components/ExpensesSheet';
 import { PageTransition } from '../../components/PageTransition';
 import { SalarySheet } from '../../components/SalarySheet';
+import { SalarySlipsSheet } from '../../components/SalarySlipsSheet';
 import { useState } from 'react';
 import { APP_NAME, ROLE_LABELS } from '../../constants/roles';
 import {
@@ -56,13 +57,13 @@ function SundayReminderRow() {
 export default function ManagerSettingsScreen() {
   const router = useRouter();
   const { profile, signOut } = useAuthStore(useShallow((s) => ({ profile: s.profile, signOut: s.signOut })));
-  const [openSheet, setOpenSheet] = useState<'details' | 'documents' | 'salary' | 'expenses' | 'bug' | null>(null);
+  const [openSheet, setOpenSheet] = useState<'details' | 'documents' | 'salary' | 'slips' | 'expenses' | 'bug' | null>(null);
   // A tapped notification can ask for one of these sheets (?open=â€¦); `ts` makes a repeat tap count.
   const { open: openParam, ts: openTs } = useLocalSearchParams<{ open?: string; ts?: string }>();
   const [seenTs, setSeenTs] = useState<string | undefined>();
   if (openTs && openTs !== seenTs) {
     setSeenTs(openTs);
-    if (openParam === 'details' || openParam === 'documents' || openParam === 'salary' || openParam === 'expenses') {
+    if (openParam === 'details' || openParam === 'documents' || openParam === 'salary' || openParam === 'slips' || openParam === 'expenses') {
       setOpenSheet(openParam);
     }
   }
@@ -157,6 +158,15 @@ export default function ManagerSettingsScreen() {
           />
           <View style={styles.separator} />
           <ActionRow
+            label="Salary slips"
+            subtitle="Your monthly slips, as PDFs"
+            icon="file-text"
+            iconColor={AppTheme.green}
+            iconBg={AppTheme.greenSoft}
+            onPress={() => setOpenSheet('slips')}
+          />
+          <View style={styles.separator} />
+          <ActionRow
             label="Travel expenses"
             subtitle="Send what you spent; confirm when it’s paid"
             icon="navigation"
@@ -247,6 +257,9 @@ export default function ManagerSettingsScreen() {
           userName={profile.full_name}
           mode="self"
         />
+      ) : null}
+      {openSheet === 'slips' ? (
+        <SalarySlipsSheet onDismiss={() => setOpenSheet(null)} userId={profile.id} userName={profile.full_name} mode="self" />
       ) : null}
       {openSheet === 'expenses' ? (
         <ExpensesSheet

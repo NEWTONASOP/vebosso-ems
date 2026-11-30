@@ -44,6 +44,8 @@ export async function uploadBillVideo(
   uri: string,
   info: { name?: string | null; bytes?: number | null; duration?: number | null } = {},
   onStatus?: (status: 'compressing' | 'uploading') => void,
+  /** Which folder's preset (Production items use PRODUCTION_IMAGE_PRESET). */
+  preset = UPLOAD_PRESET,
 ): Promise<Result<BillVideo>> {
   try {
     onStatus?.('compressing');
@@ -67,7 +69,7 @@ export async function uploadBillVideo(
       const blob = await (await fetch(small)).blob();
       const form = new FormData();
       form.append('file', blob, name);
-      form.append('upload_preset', UPLOAD_PRESET);
+      form.append('upload_preset', preset);
       const res = await fetch(endpoint, { method: 'POST', body: form });
       ok = res.ok;
       json = await res.json().catch(() => ({}));
@@ -79,7 +81,7 @@ export async function uploadBillVideo(
         uploadType: FileSystem.FileSystemUploadType.MULTIPART,
         fieldName: 'file',
         mimeType: 'video/mp4',
-        parameters: { upload_preset: UPLOAD_PRESET },
+        parameters: { upload_preset: preset },
       });
       ok = res.status >= 200 && res.status < 300;
       try {

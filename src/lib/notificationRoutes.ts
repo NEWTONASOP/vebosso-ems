@@ -28,7 +28,7 @@ const home = (role: Role): NotificationTarget =>
 const inbox = (kind: string): NotificationTarget => ({ pathname: '/(owner)/dashboard', params: { inbox: kind } });
 
 /** Manager / member: the sheet lives on their profile (member) or settings (manager). */
-const sheet = (role: Role, open: 'details' | 'documents' | 'salary' | 'expenses'): NotificationTarget => ({
+const sheet = (role: Role, open: 'details' | 'documents' | 'salary' | 'slips' | 'expenses'): NotificationTarget => ({
   pathname: role === 'manager' ? '/(manager)/settings' : '/(member)/profile',
   params: { open },
 });
@@ -97,6 +97,8 @@ export function notificationTarget(role: Role | null | undefined, data: Data): N
     case 'salary_date':
     case 'salary_paid':
       return owner ? home(role) : sheet(role, 'salary');
+    case 'salary_slip':
+      return owner ? home(role) : sheet(role, 'slips');
     case 'expense_submitted':
     case 'expense_received':
       return owner ? inbox('expense') : sheet(role, 'expenses');

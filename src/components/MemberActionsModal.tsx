@@ -25,7 +25,7 @@ import { MemberAttendancePanel } from './MemberAttendancePanel';
 import { MemberLocationSection } from './MemberLocationSection';
 import { UserAvatar } from './UserAvatar';
 
-export type MemberDialog = 'tasks' | 'chat' | 'details' | 'salary' | 'expenses' | 'documents';
+export type MemberDialog = 'tasks' | 'chat' | 'details' | 'salary' | 'slips' | 'expenses' | 'documents';
 
 interface MemberActionsModalProps {
   visible: boolean;
@@ -196,6 +196,14 @@ export function MemberActionsModal({
                     iconColor={AppTheme.green}
                     iconBg={AppTheme.greenSoft}
                     onPress={() => onOpenDialog('salary')}
+                  />
+                  <NavRow
+                    label="Salary slips"
+                    hint="Work out a month's pay, issue the slip"
+                    icon="file-text"
+                    iconColor={AppTheme.green}
+                    iconBg={AppTheme.greenSoft}
+                    onPress={() => onOpenDialog('slips')}
                   />
                   <NavRow
                     label="Travel expenses"

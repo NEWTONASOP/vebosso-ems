@@ -40,7 +40,7 @@ export function billFileName(b: Bill) {
 // ---------------------------------------------------------------------------
 // Images → data URIs, so the PDF never depends on a link that expires.
 
-async function toDataUri(url: string, mime = 'image/jpeg'): Promise<string | null> {
+export async function toDataUri(url: string, mime = 'image/jpeg'): Promise<string | null> {
   try {
     if (Platform.OS === 'web') {
       const blob = await (await fetch(url)).blob();
@@ -493,7 +493,7 @@ export async function sendBillVideoOnWhatsApp(video: BillVideo, phone: string) {
 }
 
 /** Checks the number and the phone, and asks which WhatsApp when there are two. null = cancelled. */
-async function pickWhatsApp(phone: string): Promise<{ app: string; to: string } | null> {
+export async function pickWhatsApp(phone: string): Promise<{ app: string; to: string } | null> {
   const to = waNumber(phone);
   if (!to) throw new Error('That phone number doesn’t look right');
   if (Platform.OS !== 'android') throw new Error('Sending to WhatsApp works from the Android app');
