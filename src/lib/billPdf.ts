@@ -504,3 +504,22 @@ export async function pickWhatsApp(phone: string): Promise<{ app: string; to: st
   const app = apps.length === 1 ? apps[0] : await askWhich();
   return app ? { app, to } : null;
 }
+
+/**
+ * Opens WhatsApp with a PDF on its own chat picker (no number). On an install
+ * without that (before app 2.2.0), or with no WhatsApp, the phone's share
+ * sheet opens instead — WhatsApp is one tap from there.
+ */
+export async function sharePdfToWhatsApp(fileUri: string, name: string) {
+  if (WhatsApp.isAvailable() && WhatsApp.canShareToPicker()) {
+    const apps = installedWhatsApps();
+    const app = apps.length === 0 ? null : apps.length === 1 ? apps[0] : await askWhich();
+    if (apps.length && !app) return;
+    if (app) {
+      await WhatsApp.shareFile(app, await FileSystem.getContentUriAsync(fileUri), 'application/pdf');
+      return;
+    }
+  }
+  if (!(await Sharing.isAvailableAsync())) throw new Error('Sharing is not available on this device');
+  await Sharing.shareAsync(fileUri, { mimeType: 'application/pdf', dialogTitle: name, UTI: 'com.adobe.pdf' });
+}

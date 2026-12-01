@@ -9,6 +9,8 @@ import { requireOptionalNativeModule } from 'expo-modules-core';
 type WhatsappShareModule = {
   isInstalled(packageName: string): boolean;
   sendFile(packageName: string, phone: string, contentUri: string, mimeType: string, text: string | null): Promise<void>;
+  /** Added in app 2.2.0; older installs don't have it. */
+  shareFile?(packageName: string, contentUri: string, mimeType: string): Promise<void>;
 };
 
 // Missing in Expo Go and on web — callers get null and say so.
@@ -34,4 +36,16 @@ export async function sendFile(
 ): Promise<void> {
   if (!native) throw new Error('Sending on WhatsApp needs the installed app (not Expo Go)');
   await native.sendFile(packageName, phone, contentUri, mimeType, text ?? null);
+}
+
+/** This install can open WhatsApp on its own chat picker (app 2.2.0 onwards). */
+export const canShareToPicker = () => typeof native?.shareFile === 'function';
+
+/**
+ * Opens WhatsApp with the file, on WhatsApp's own chat picker (no number):
+ * choose any chat or group there.
+ */
+export async function shareFile(packageName: string, contentUri: string, mimeType: string): Promise<void> {
+  if (!native?.shareFile) throw new Error('This needs the latest app');
+  await native.shareFile(packageName, contentUri, mimeType);
 }

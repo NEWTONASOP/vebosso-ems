@@ -14,7 +14,7 @@ import { Text } from 'react-native-paper';
 import { AppTheme as T } from '../constants/theme';
 import { KIND_TAB } from '../lib/bills';
 import { imageThumb } from '../lib/cloudinary';
-import { fetchProductionCategories, fetchProductionItems } from '../lib/production';
+import { fetchProductionCategories, fetchProductionItems, qtyText } from '../lib/production';
 import { fetchBillsForOrder, fetchOrderPeople, type BillForOrder } from '../lib/productionOrders';
 import { BillKind, ProductionCategory, ProductionItem, Profile } from '../types/database';
 import { SheetFrame } from './SheetFrame';
@@ -210,7 +210,7 @@ export function ProductionPickerSheet({
           </Text>
           <Text style={[styles.rowMeta, over && { color: T.coral }]} numberOfLines={1}>
             {q ? `${categoryName(it.category_id)} · ` : ''}
-            {it.stock} in stock{over ? ' · not enough' : ''}
+            {qtyText(it.stock, it.unit)} in stock{over ? ' · not enough' : ''}
           </Text>
         </View>
         <View style={styles.stepper}>
@@ -432,6 +432,10 @@ const styles = StyleSheet.create({
   qty: {
     width: 48,
     height: 32,
+    paddingVertical: 0,
+    paddingHorizontal: 2,
+    textAlignVertical: 'center',
+    includeFontPadding: false,
     borderRadius: 10,
     backgroundColor: T.card,
     borderWidth: 1,

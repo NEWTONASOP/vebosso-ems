@@ -502,6 +502,9 @@ export interface AccountTransaction {
   category?: string | null;
   /** Optional receipt photos — paths in the private `account-receipts` bucket. */
   receipts: string[];
+  /** Optional voice note (084) — path in the private `voice-notes` bucket. */
+  voice_path?: string | null;
+  voice_ms?: number | null;
   created_at: string;
   updated_at: string;
 }
@@ -785,10 +788,18 @@ export interface ProductionItem {
   photo: CloudImage | null;
   /** One video (082); missing before 082 is run. */
   video?: BillVideo | null;
+  /** How the stock is counted (084); missing before 084 = pieces. */
+  unit?: StockUnit;
+  /** Voice note (084) — path in the private `voice-notes` bucket. */
+  voice_path?: string | null;
+  voice_ms?: number | null;
   created_by: string | null;
   created_at: string;
   updated_at: string;
 }
+
+/** How a stock item is counted (084). */
+export type StockUnit = 'pcs' | 'kg' | 'packet';
 
 /** draft: only the owner sees it · shared: sent to its people · done: they marked it sent. */
 export type ProductionOrderStatus = 'draft' | 'shared' | 'done';
@@ -834,6 +845,8 @@ export interface ProductionOrderLine {
   name: string;
   photo: CloudImage | null;
   qty: number | null;
+  /** Copied from the stock item (084). */
+  unit?: StockUnit | null;
   /** The owner's instruction. */
   note: string | null;
   checked: boolean;

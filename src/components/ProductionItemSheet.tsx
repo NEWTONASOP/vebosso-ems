@@ -1,8 +1,9 @@
 // ============================================================================
 // VEBOSSO EMS — Add / edit one Production item
 // One photo and one video (each from the camera or the gallery; the file
-// picker on the web), a name, how many are in stock, and the category it is
-// in — change that to move the item. Photo and video go to Cloudinary as soon
+// picker on the web), a name, how many are in stock and how they are counted
+// (pieces, kg or packets), a voice note, and the category it is in — change
+// that to move the item. Photo and video go to Cloudinary as soon
 // as they are picked; Save writes the item.
 // ============================================================================
 
@@ -15,13 +16,15 @@ import { Text } from 'react-native-paper';
 import { AppTheme as T } from '../constants/theme';
 import { Alert } from '../lib/alert';
 import { PRODUCTION_IMAGE_PRESET, uploadBillVideo, uploadImage, videoLength, videoThumb } from '../lib/cloudinary';
-import { addProductionItem, deleteProductionItem, updateProductionItem } from '../lib/production';
+import { addProductionItem, deleteProductionItem, UNIT_SHORT, UNITS, updateProductionItem } from '../lib/production';
+import { NO_VOICE_CHANGE, saveVoiceDraft, VoiceDraft } from '../lib/voice';
 import { useAuthStore } from '../store/authStore';
-import { BillVideo, CloudImage, ProductionCategory, ProductionItem } from '../types/database';
+import { BillVideo, CloudImage, ProductionCategory, ProductionItem, StockUnit } from '../types/database';
 import { ImageViewerModal } from './ImageViewerModal';
 import { PaperOutlinedField } from './PaperOutlinedField';
 import { SheetFrame } from './SheetFrame';
 import { VideoPlayerModal } from './VideoPlayerModal';
+import { VoiceNoteField } from './VoiceNoteField';
 
 type Kind = 'photo' | 'video';
 
@@ -43,12 +46,17 @@ export function ProductionItemSheet({
   onDeleted: (id: string) => void;
 }) {
   const myName = useAuthStore((s) => s.profile?.full_name ?? null);
+  const myId = useAuthStore((s) => s.profile?.id ?? null);
   // The boxes keep their own text (see PaperOutlinedField); these only follow it.
   const [name, setName] = useState(item?.name ?? '');
   const [stock, setStock] = useState(item ? String(item.stock) : '');
   const [photo, setPhoto] = useState<CloudImage | null>(item?.photo ?? null);
   const [video, setVideo] = useState<BillVideo | null>(item?.video ?? null);
   const [category, setCategory] = useState(item?.category_id ?? categoryId);
+  const [unit, setUnit] = useState<StockUnit>(item?.unit ?? 'pcs');
+  const [unitOpen, setUnitOpen] = useState(false);
+  // Voice note: recorded here, uploaded on Save.
+  const [voice, setVoice] = useState<VoiceDraft>(NO_VOICE_CHANGE);
   const [choosingCategory, setChoosingCategory] = useState(false);
   const [busy, setBusy] = useState<{ kind: Kind; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -116,10 +124,25 @@ export function ProductionItemSheet({
     const count = stock.trim() === '' ? 0 : Number(stock.trim());
     if (!Number.isInteger(count) || count < 0) return setError('Stock must be a whole number, 0 or more');
     setSaving(true);
-    const input = { category_id: category, name, stock: count, photo, video, hadVideo: !!item?.video };
-    const res = item ? await updateProductionItem(item.id, input) : await addProductionItem(input);
+    const v = myId ? await saveVoiceDraft('stock', myId, voice, item?.voice_path) : { success: true as const, data: undefined };
+    if (!v.success) {
+      setSaving(false);
+      return setError(`The voice note didn't upload: ${v.error}`);
+    }
+    const input = {
+      category_id: category,
+      name,
+      stock: count,
+      photo,
+      video,
+      hadVideo: !!item?.video,
+      unit,
+      ...(v.data ? { voice_path: v.data.voice_path, voice_ms: v.data.voice_ms } : {}),
+    };
+    const res = item ? await updateProductionItem(item.id, input, item.unit) : await addProductionItem(input);
     setSaving(false);
     if (!res.success) return setError(res.error);
+    v.data?.done();
     onSaved(res.data, !item);
     onDismiss();
   };
@@ -215,14 +238,52 @@ export function ProductionItemSheet({
       </View>
 
       <PaperOutlinedField label="Name" defaultValue={item?.name ?? ''} onChangeText={setName} maxLength={120} style={styles.field} />
-      <PaperOutlinedField
-        label="In stock"
-        defaultValue={item ? String(item.stock) : ''}
-        onChangeText={setStock}
-        keyboardType="number-pad"
-        maxLength={7}
-        style={styles.field}
-      />
+      {/* In stock, and beside it how it is counted (pcs / kg / pkt). */}
+      <View style={styles.stockRow}>
+        <View style={{ flex: 1 }}>
+          <PaperOutlinedField
+            label="In stock"
+            defaultValue={item ? String(item.stock) : ''}
+            onChangeText={setStock}
+            keyboardType="number-pad"
+            maxLength={7}
+            style={styles.field}
+          />
+        </View>
+        {/* Opens in place (same line), so nothing below moves. */}
+        {unitOpen ? (
+          <View style={styles.unitChoices}>
+            {UNITS.map((u) => (
+              <Pressable
+                key={u}
+                onPress={() => {
+                  setUnit(u);
+                  setUnitOpen(false);
+                }}
+                style={[styles.unitOption, u === unit && styles.unitOn]}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: u === unit }}
+              >
+                <Text style={styles.unitText}>{UNIT_SHORT[u]}</Text>
+              </Pressable>
+            ))}
+          </View>
+        ) : (
+          <Pressable
+            onPress={() => setUnitOpen(true)}
+            style={styles.unitBtn}
+            accessibilityRole="button"
+            accessibilityLabel={`Unit: ${UNIT_SHORT[unit]}`}
+          >
+            <Text style={styles.unitText}>{UNIT_SHORT[unit]}</Text>
+            <Feather name="chevron-down" size={15} color={T.mute} />
+          </Pressable>
+        )}
+      </View>
+
+      <View style={styles.voice}>
+        <VoiceNoteField savedPath={item?.voice_path} savedMs={item?.voice_ms} draft={voice} onDraft={setVoice} />
+      </View>
 
       {/* Category: change it to move the item. */}
       <Pressable
@@ -289,6 +350,33 @@ const styles = StyleSheet.create({
   tileActions: { flexDirection: 'row', gap: 16, paddingTop: 6, paddingHorizontal: 2 },
   link: { fontFamily: 'Inter_600SemiBold', fontSize: 13, color: T.ink },
   field: { marginTop: 8 },
+  stockRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  unitBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    height: 50,
+    marginTop: 14,
+    paddingHorizontal: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: T.soft2,
+    backgroundColor: T.card,
+  },
+  unitChoices: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    height: 50,
+    marginTop: 14,
+    padding: 3,
+    borderRadius: 14,
+    backgroundColor: T.soft2,
+  },
+  unitOption: { height: 44, minWidth: 42, paddingHorizontal: 8, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  unitOn: { backgroundColor: T.card },
+  unitText: { fontFamily: 'Inter_600SemiBold', fontSize: 14, color: T.ink },
+  voice: { marginTop: 12 },
   categoryRow: {
     flexDirection: 'row',
     alignItems: 'center',

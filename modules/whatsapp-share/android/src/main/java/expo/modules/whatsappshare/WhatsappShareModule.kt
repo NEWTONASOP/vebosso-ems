@@ -42,5 +42,20 @@ class WhatsappShareModule : Module() {
       }
       activity.startActivity(intent)
     }
+
+    // The same, without a number: WhatsApp opens on its own chat picker, so
+    // the file can go to anyone (or a group) chosen there.
+    AsyncFunction("shareFile") { packageName: String, contentUri: String, mimeType: String ->
+      val activity = appContext.currentActivity ?: throw Exceptions.MissingActivity()
+      val uri = Uri.parse(contentUri)
+      val intent = Intent(Intent.ACTION_SEND).apply {
+        setPackage(packageName)
+        type = mimeType
+        putExtra(Intent.EXTRA_STREAM, uri)
+        clipData = ClipData.newRawUri("", uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      }
+      activity.startActivity(intent)
+    }
   }
 }

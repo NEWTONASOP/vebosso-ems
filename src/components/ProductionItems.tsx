@@ -12,7 +12,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 import { AppTheme as T, screenChrome } from '../constants/theme';
 import { imageThumb } from '../lib/cloudinary';
-import { adjustProductionStock } from '../lib/production';
+import { adjustProductionStock, qtyText } from '../lib/production';
 import { ProductionItem } from '../types/database';
 
 const GAP = 10;
@@ -84,7 +84,7 @@ function ItemCard({
 }) {
   return (
     <View style={[styles.card, { width }]}>
-      <Pressable onPress={onOpen} accessibilityRole="button" accessibilityLabel={`${item.name}, ${item.stock} in stock`}>
+      <Pressable onPress={onOpen} accessibilityRole="button" accessibilityLabel={`${item.name}, ${qtyText(item.stock, item.unit)} in stock`}>
         {item.photo ? (
           <Image source={{ uri: imageThumb(item.photo, 400) }} style={[styles.photo, { height: width }]} contentFit="cover" />
         ) : (
@@ -121,6 +121,7 @@ function ItemCard({
         </Pressable>
         <Text style={styles.stock} numberOfLines={1}>
           {item.stock}
+          {item.unit && item.unit !== 'pcs' ? <Text style={styles.unit}>{` ${item.unit === 'packet' ? 'pkt' : item.unit}`}</Text> : null}
         </Text>
         <Pressable
           onPress={() => onStep(1)}
@@ -159,4 +160,5 @@ const styles = StyleSheet.create({
   stepBtn: { width: 30, height: 30, borderRadius: 10, backgroundColor: T.soft, alignItems: 'center', justifyContent: 'center' },
   stepPressed: { backgroundColor: T.soft2 },
   stock: { flex: 1, textAlign: 'center', fontFamily: 'Inter_700Bold', fontSize: 15, color: T.ink },
+  unit: { fontFamily: 'Inter_500Medium', fontSize: 12, color: T.mute },
 });

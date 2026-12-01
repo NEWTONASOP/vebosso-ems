@@ -1,6 +1,7 @@
 // ============================================================================
 // VEBOSSO EMS — Add / edit a ledger entry
-// Date · Credit(+) / Debit(−) · Amount · Particular · optional receipt photos.
+// Date · Credit(+) / Debit(−) · Amount · Particular · optional receipt photos
+// and a voice note (084).
 // An existing entry opens read-only; Edit switches to the form, and Delete is
 // on both. Photos upload as they are added; ones added and
 // then abandoned (sheet closed without saving) are removed again.
@@ -37,6 +38,9 @@ import { useFieldChain } from '../lib/useFieldChain';
 import { ImageViewerModal } from './ImageViewerModal';
 import { PaperOutlinedField } from './PaperOutlinedField';
 import { SheetFrame } from './SheetFrame';
+import { NO_VOICE_CHANGE, saveVoiceDraft, VoiceDraft } from '../lib/voice';
+import { VoiceNote } from './VoiceNote';
+import { VoiceNoteField } from './VoiceNoteField';
 
 const KEY = (d: Date) => format(d, 'yyyy-MM-dd');
 
@@ -77,6 +81,8 @@ export function AccountTxnSheet({
   const [receiptUrls, setReceiptUrls] = useState<Record<string, string>>({});
   const [uploading, setUploading] = useState(false);
   const [enlarged, setEnlarged] = useState<string | null>(null);
+  // Voice note: recorded here, uploaded on Save.
+  const [voice, setVoice] = useState<VoiceDraft>(NO_VOICE_CHANGE);
   // An existing entry opens to read; Edit switches to the form.
   const [viewing, setViewing] = useState(!!txn);
   // Uploaded in this sheet but not saved yet — removed if the sheet closes.
@@ -156,9 +162,17 @@ export function AccountTxnSheet({
       ...(chosen !== (txn?.category ?? null) ? { category: chosen } : {}),
     };
     setSaving(true);
-    const res = txn ? await updateTransaction(txn.id, input) : await addTransaction(accountId, input);
+    const v = await saveVoiceDraft('account', accountId, voice, txn?.voice_path);
+    if (!v.success) {
+      setSaving(false);
+      return setError(`The voice note didn't upload: ${v.error}`);
+    }
+    // Sent only when it changed, so entries save as before until 084 is applied.
+    const withVoice = v.data ? { ...input, voice_path: v.data.voice_path, voice_ms: v.data.voice_ms } : input;
+    const res = txn ? await updateTransaction(txn.id, withVoice) : await addTransaction(accountId, withVoice);
     setSaving(false);
     if (!res.success) return setError(res.error);
+    v.data?.done();
     // Photos taken off the entry go for good once it is saved.
     void removeReceipts((txn?.receipts ?? []).filter((p) => !receipts.includes(p)));
     fresh.current = [];
@@ -256,6 +270,13 @@ export function AccountTxnSheet({
                   </Pressable>
                 ))}
               </View>
+            </>
+          ) : null}
+
+          {txn.voice_path ? (
+            <>
+              <Text style={styles.label}>Voice note</Text>
+              <VoiceNote path={txn.voice_path} durationMs={txn.voice_ms} />
             </>
           ) : null}
         </View>
@@ -412,6 +433,9 @@ export function AccountTxnSheet({
           </>
         ) : null}
       </View>
+
+      <Text style={styles.label}>Voice note <Text style={styles.optional}>(optional)</Text></Text>
+      <VoiceNoteField savedPath={txn?.voice_path} savedMs={txn?.voice_ms} draft={voice} onDraft={setVoice} />
       </>
       )}
 

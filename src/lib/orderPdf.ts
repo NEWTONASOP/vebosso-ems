@@ -3,18 +3,19 @@
 // The order's bill details (no prices, only the balance) and every item with
 // its photo, quantity and note — what the godown needs on paper. On the phone
 // it goes straight to the WhatsApp chat of the number typed in (like bills);
-// on the web it opens the print dialog ("Save as PDF").
+// on the web it opens the print dialog ("Save as PDF"). The phone opens
+// WhatsApp on its own chat picker — no number to type.
 // ============================================================================
 
 import { format, parseISO } from 'date-fns';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Print from 'expo-print';
 import { Platform } from 'react-native';
-import * as WhatsApp from '../../modules/whatsapp-share';
 import { CloudImage, ProductionOrder, ProductionOrderLine } from '../types/database';
 import { rupees } from './accounts';
-import { assetDataUri, pickWhatsApp, toDataUri } from './billPdf';
+import { assetDataUri, sharePdfToWhatsApp, toDataUri } from './billPdf';
 import { CLOUD_NAME } from './cloudinary';
+import { qtyText } from './production';
 import { orderTitle } from './productionOrders';
 import { printHtmlOnWeb } from './webPrint';
 
@@ -54,7 +55,7 @@ async function buildOrderHtml(o: ProductionOrder, lines: ProductionOrderLine[]) 
       <td><div class="name">${esc(l.name)}</div>${l.note ? `<div class="note">${nl(l.note)}</div>` : ''}${
         l.reply ? `<div class="note"><b>Note:</b> ${nl(l.reply)}</div>` : ''
       }${l.source === 'added' && l.added_by_name ? `<div class="by">Added by ${esc(l.added_by_name)}</div>` : ''}</td>
-      <td class="qty">${l.qty != null ? l.qty : ''}</td>
+      <td class="qty">${l.qty != null ? esc(l.source === 'stock' ? qtyText(l.qty, l.unit) : String(l.qty)) : ''}</td>
     </tr>`;
   };
 
@@ -94,7 +95,7 @@ async function buildOrderHtml(o: ProductionOrder, lines: ProductionOrderLine[]) 
   .name { font-weight: 600; font-size: 14px; }
   .note { color: #3A4049; margin-top: 2px; }
   .by { color: #9AA0A8; font-size: 10.5px; margin-top: 2px; }
-  .qty { width: 50px; text-align: right; font-weight: 700; font-size: 14px; }
+  .qty { width: 80px; text-align: right; font-weight: 700; font-size: 14px; }
   .foot { margin-top: 14px; color: #9AA0A8; font-size: 9.5px; text-align: right; }
 </style></head><body>
   <div class="top">
@@ -129,22 +130,19 @@ async function buildOrderHtml(o: ProductionOrder, lines: ProductionOrderLine[]) 
 }
 
 /**
- * Phone: the order's PDF straight into that number's WhatsApp chat, ready to
- * send (asks which app when both WhatsApp and WhatsApp Business are there).
- * Web: the print dialog, to save it as a PDF.
+ * Phone: WhatsApp opens with the order's PDF, on its chat picker (asks which
+ * app when both WhatsApp and WhatsApp Business are there). Web: the print
+ * dialog, to save it as a PDF.
  */
-export async function sendOrderOnWhatsApp(o: ProductionOrder, lines: ProductionOrderLine[], phone: string) {
+export async function shareOrderOnWhatsApp(o: ProductionOrder, lines: ProductionOrderLine[]) {
   const name = orderFileName(o);
   if (Platform.OS === 'web') {
     await printHtmlOnWeb(await buildOrderHtml(o, lines), name);
     return;
   }
-  const target = await pickWhatsApp(phone);
-  if (!target) return;
   const { uri } = await Print.printToFileAsync({ html: await buildOrderHtml(o, lines), width: 595, height: 842 });
   const named = `${FileSystem.cacheDirectory}${name}`;
   await FileSystem.deleteAsync(named, { idempotent: true });
   await FileSystem.moveAsync({ from: uri, to: named });
-  const contentUri = await FileSystem.getContentUriAsync(named);
-  await WhatsApp.sendFile(target.app, target.to, contentUri, 'application/pdf');
+  await sharePdfToWhatsApp(named, name);
 }

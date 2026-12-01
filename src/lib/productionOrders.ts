@@ -184,6 +184,8 @@ export async function addStockLines(orderId: string, picks: { item: ProductionIt
     name: item.name,
     photo: item.photo,
     qty: Math.max(1, Math.floor(qty)),
+    // Only when not pieces, so orders still save before 084 is run.
+    ...(item.unit && item.unit !== 'pcs' ? { unit: item.unit } : {}),
   }));
   const { data, error } = await supabase.from('production_order_lines').insert(rows).select();
   if (error) return fail(error);

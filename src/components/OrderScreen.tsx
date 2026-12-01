@@ -8,7 +8,7 @@
 // Updates from the other side show up live.
 // ============================================================================
 
-import { Feather } from '@expo/vector-icons';
+import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import { format, parseISO } from 'date-fns';
 import { Image } from 'expo-image';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -42,13 +42,14 @@ import {
   type BillForOrder,
   type OrderDetail,
 } from '../lib/productionOrders';
+import { qtyText } from '../lib/production';
 import { supabase } from '../lib/supabase';
 import { telUrl } from '../lib/venues';
 import { useAuthStore } from '../store/authStore';
 import { ProductionOrderLine } from '../types/database';
 import { ImageViewerModal } from './ImageViewerModal';
-import { OwnerLineSheet, ReplySheet, TheirLineSheet, WhatsAppSheet } from './OrderLineSheets';
-import { sendOrderOnWhatsApp } from '../lib/orderPdf';
+import { OwnerLineSheet, ReplySheet, TheirLineSheet } from './OrderLineSheets';
+import { shareOrderOnWhatsApp } from '../lib/orderPdf';
 import { BillPickerSheet, PeoplePickerSheet, ProductionPickerSheet } from './OrderPickers';
 
 type Sheet =
@@ -58,8 +59,7 @@ type Sheet =
   | { kind: 'extra' }
   | { kind: 'line'; line: ProductionOrderLine }
   | { kind: 'reply'; line: ProductionOrderLine }
-  | { kind: 'theirs' }
-  | { kind: 'whatsapp' };
+  | { kind: 'theirs' };
 
 export function OrderScreen({ backTo }: { backTo: string }) {
   const router = useRouter();
@@ -75,6 +75,7 @@ export function OrderScreen({ backTo }: { backTo: string }) {
   const [sheet, setSheet] = useState<Sheet | null>(null);
   const [busy, setBusy] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [sharing, setSharing] = useState(false);
   // The owner made the order, so the bill's details start folded (balance and
   // one line stay). The team needs them, so for them they start open.
   const [billOpen, setBillOpen] = useState(!isOwner);
@@ -289,6 +290,26 @@ export function OrderScreen({ backTo }: { backTo: string }) {
         onBack={goBack}
         right={
           isOwner ? (
+            <View style={styles.headActions}>
+            {/* WhatsApp: the order's PDF, straight into WhatsApp — pick the chat there. */}
+            <Pressable
+              onPress={async () => {
+                setSharing(true);
+                try {
+                  await shareOrderOnWhatsApp(order, lines);
+                } catch (e: any) {
+                  setSnack(e?.message || 'Could not share the order');
+                } finally {
+                  setSharing(false);
+                }
+              }}
+              disabled={sharing}
+              style={screenChrome.iconButton}
+              accessibilityRole="button"
+              accessibilityLabel="Share on WhatsApp"
+            >
+              {sharing ? <ActivityIndicator size="small" color={T.ink} /> : <MaterialCommunityIcons name="whatsapp" size={21} color="#1FA855" />}
+            </Pressable>
             <Menu
               visible={menuOpen}
               onDismiss={() => setMenuOpen(false)}
@@ -300,14 +321,6 @@ export function OrderScreen({ backTo }: { backTo: string }) {
               contentStyle={styles.menu}
             >
               <Menu.Item
-                leadingIcon="whatsapp"
-                title="Send on WhatsApp"
-                onPress={() => {
-                  setMenuOpen(false);
-                  setSheet({ kind: 'whatsapp' });
-                }}
-              />
-              <Menu.Item
                 leadingIcon="trash-can-outline"
                 title="Delete order"
                 titleStyle={{ color: T.coral }}
@@ -317,6 +330,7 @@ export function OrderScreen({ backTo }: { backTo: string }) {
                 }}
               />
             </Menu>
+            </View>
           ) : null
         }
       />
@@ -520,7 +534,7 @@ export function OrderScreen({ backTo }: { backTo: string }) {
       {sheet?.kind === 'line' ? (
         <OwnerLineSheet
           line={sheet.line}
-          stock={sheet.line.item_id ? stockNow[sheet.line.item_id] ?? null : null}
+          stock={sheet.line.item_id && stockNow[sheet.line.item_id] != null ? qtyText(stockNow[sheet.line.item_id], sheet.line.unit) : null}
           onDismiss={() => setSheet(null)}
           onSave={async (f) => {
             const l = sheet.line;
@@ -564,19 +578,6 @@ export function OrderScreen({ backTo }: { backTo: string }) {
         />
       ) : null}
 
-      {sheet?.kind === 'whatsapp' ? (
-        <WhatsAppSheet
-          onDismiss={() => setSheet(null)}
-          onSend={async (phone) => {
-            try {
-              await sendOrderOnWhatsApp(order, lines, phone);
-              return null;
-            } catch (e: any) {
-              return e?.message || 'Could not send the order';
-            }
-          }}
-        />
-      ) : null}
 
       {sheet?.kind === 'theirs' ? (
         <TheirLineSheet
@@ -700,7 +701,7 @@ function LineRow({
       <Pressable style={{ flex: 1, minWidth: 0 }} onPress={onPress} disabled={!onPress} accessibilityRole={onPress ? 'button' : undefined}>
         <Text style={[styles.lineName, line.checked && styles.lineDone]}>
           {line.name}
-          {line.qty != null ? <Text style={styles.lineQty}>{`  × ${line.qty}`}</Text> : null}
+          {line.qty != null ? <Text style={styles.lineQty}>{`  × ${line.source === 'stock' ? qtyText(line.qty, line.unit) : line.qty}`}</Text> : null}
         </Text>
         {line.note ? <Text style={styles.lineNote}>{line.note}</Text> : null}
         {line.source === 'added' && line.added_by_name ? <Text style={styles.lineMeta}>Added by {line.added_by_name}</Text> : null}
@@ -741,6 +742,7 @@ const styles = StyleSheet.create({
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 },
   back: { width: 32, height: 40, justifyContent: 'center', marginLeft: -8 },
   menu: { backgroundColor: T.card, borderRadius: 14 },
+  headActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   body: { paddingHorizontal: 20, paddingBottom: 140 },
   error: { fontFamily: 'Inter_500Medium', fontSize: 13, color: T.coral, marginBottom: 10 },
   card: { ...screenChrome.card, borderRadius: 18, padding: 14 },

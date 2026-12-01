@@ -5,7 +5,7 @@
 // table also has a description column; the app doesn't use it.) Owner only; the database refuses everyone else (RLS).
 // ============================================================================
 
-import { BillVideo, CloudImage, ProductionCategory, ProductionItem } from '../types/database';
+import { BillVideo, CloudImage, ProductionCategory, ProductionItem, StockUnit } from '../types/database';
 import { parseSupabaseError } from './errors';
 import { supabase } from './supabase';
 
@@ -68,6 +68,21 @@ export interface ProductionItemInput {
   video: BillVideo | null;
   /** The item had a video when the sheet opened (so clearing it is saved). */
   hadVideo?: boolean;
+  unit: StockUnit;
+  /** Voice note (084): left out keeps what is there; null clears it. */
+  voice_path?: string | null;
+  voice_ms?: number | null;
+}
+
+export const UNITS: StockUnit[] = ['pcs', 'kg', 'packet'];
+/** Short, for the unit picker beside the stock box. */
+export const UNIT_SHORT: Record<StockUnit, string> = { pcs: 'pcs', kg: 'kg', packet: 'pkt' };
+
+/** "520 pcs" / "12 kg" / "1 packet" — a count with its unit (pieces when unknown). */
+export function qtyText(n: number | null | undefined, unit: StockUnit | null | undefined) {
+  if (n == null) return '';
+  const u = unit ?? 'pcs';
+  return `${n} ${u === 'packet' ? (n === 1 ? 'packet' : 'packets') : u}`;
 }
 
 function clean(input: ProductionItemInput) {
@@ -79,6 +94,12 @@ function clean(input: ProductionItemInput) {
   };
   // Only sent when there is (or was) a video, so items still save before 082 is run.
   if (input.video || input.hadVideo) row.video = input.video;
+  // Likewise the unit and voice note (084): pieces is the database's default.
+  if (input.unit !== 'pcs') row.unit = input.unit;
+  if (input.voice_path !== undefined) {
+    row.voice_path = input.voice_path;
+    row.voice_ms = input.voice_ms ?? null;
+  }
   return row as { category_id: string; name: string; stock: number; photo: CloudImage | null; video?: BillVideo | null };
 }
 
@@ -90,8 +111,9 @@ export async function addProductionItem(input: ProductionItemInput): Promise<Res
   return { success: true, data: data as ProductionItem };
 }
 
-export async function updateProductionItem(id: string, input: ProductionItemInput): Promise<Result<ProductionItem>> {
-  const row = clean(input);
+export async function updateProductionItem(id: string, input: ProductionItemInput, wasUnit?: StockUnit): Promise<Result<ProductionItem>> {
+  const row: Record<string, unknown> = clean(input);
+  if (input.unit === 'pcs' && wasUnit && wasUnit !== 'pcs') row.unit = 'pcs';
   if (!row.name) return { success: false, error: 'Enter a name' };
   const { data, error } = await supabase.from('production_items').update(row).eq('id', id).select().single();
   if (error) return fail(error);

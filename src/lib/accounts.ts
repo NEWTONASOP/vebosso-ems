@@ -215,6 +215,9 @@ export interface TxnInput {
   receipts?: string[];
   /** Left out keeps what is there; null clears it (076). */
   category?: string | null;
+  /** Voice note (084); left out keeps what is there, null clears it. */
+  voice_path?: string | null;
+  voice_ms?: number | null;
 }
 
 /** "  salary  " → "salary"; spaces collapsed, at most 40 characters. */
@@ -227,6 +230,7 @@ const cleanTxn = (t: TxnInput) => ({
   particular: t.particular?.trim().slice(0, 500) || null,
   ...(t.receipts ? { receipts: t.receipts } : {}),
   ...(t.category !== undefined ? { category: cleanCategory(t.category) } : {}),
+  ...(t.voice_path !== undefined ? { voice_path: t.voice_path, voice_ms: t.voice_ms ?? null } : {}),
 });
 
 export async function addTransaction(accountId: string, t: TxnInput): Promise<Result> {

@@ -5,7 +5,6 @@
 //   TheirLineSheet  the people it is shared with: add something extra going,
 //                   with a photo
 //   ReplySheet      their note on a line ("only 50 here, buy 50")
-//   WhatsAppSheet   owner: the WhatsApp number to send the order's PDF to
 // ============================================================================
 
 import { Feather } from '@expo/vector-icons';
@@ -59,8 +58,8 @@ export function OwnerLineSheet({
 }: {
   /** null: add a free-text line. */
   line: ProductionOrderLine | null;
-  /** What Production has now, for a line from Production. */
-  stock?: number | null;
+  /** What Production has now, for a line from Production (with its unit). */
+  stock?: string | null;
   onDismiss: () => void;
   onSave: (fields: { name: string; qty: number | null; note: string }) => Promise<string | null>;
   onRemove?: () => void;
@@ -279,54 +278,5 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   addPhotoText: { fontFamily: 'Inter_600SemiBold', fontSize: 13.5, color: T.inkSoft },
-  webNote: { fontFamily: 'Inter_400Regular', fontSize: 14, color: T.inkSoft, lineHeight: 20 },
 });
 
-// ---------------------------------------------------------------------------
-
-// The last number used, kept while the app is open, so sending again is quick.
-let lastWhatsApp = '';
-
-export function WhatsAppSheet({ onDismiss, onSend }: { onDismiss: () => void; onSend: (phone: string) => Promise<string | null> }) {
-  const [phone, setPhone] = useState(lastWhatsApp);
-  const [sending, setSending] = useState(false);
-  const [error, setError] = useState('');
-  const web = Platform.OS === 'web';
-
-  const send = async () => {
-    setError('');
-    if (!web && phone.replace(/\D/g, '').length < 10) return setError('Enter a 10-digit number');
-    lastWhatsApp = phone;
-    setSending(true);
-    const err = await onSend(phone);
-    setSending(false);
-    if (err) return setError(err);
-    onDismiss();
-  };
-
-  return (
-    <SheetFrame
-      visible
-      onDismiss={onDismiss}
-      title="Send on WhatsApp"
-      subtitle={web ? 'On the web: save the PDF, then send it' : 'The order as a PDF, with photos'}
-      icon="send"
-      footer={<Actions onSave={() => void send()} saving={sending} saveLabel={web ? 'Make PDF' : 'Send'} />}
-    >
-      {!web ? (
-        <PaperOutlinedField
-          label="WhatsApp number"
-          placeholder="98765 43210"
-          defaultValue={lastWhatsApp}
-          onChangeText={setPhone}
-          keyboardType="phone-pad"
-          maxLength={16}
-          autoFocus
-        />
-      ) : (
-        <Text style={styles.webNote}>Sending straight to a WhatsApp chat works from the Android app. Here, the PDF opens to save or print.</Text>
-      )}
-      {error ? <Text style={styles.error}>{error}</Text> : null}
-    </SheetFrame>
-  );
-}
