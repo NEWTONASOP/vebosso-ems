@@ -1,6 +1,6 @@
 // ============================================================================
 // VEBOSSO EMS — Work file picker
-// "Attach files" for the check-in and check-out forms: PDF and Word, up to
+// "Attach files" for the check-in and check-out forms: PDF, Word and Excel, up to
 // MAX_WORK_FILES. They end up in the person's Documents under Work. The forms
 // put the File button in one row with Camera and Gallery, and show the
 // picked files with WorkFileList.
@@ -14,7 +14,7 @@ import { AppRadius, AppTheme } from '../constants/theme';
 import { MAX_WORK_FILE_BYTES, MAX_WORK_FILES, WORK_FILE_TYPES } from '../lib/employeeRecords';
 import { WorkFile } from '../types/database';
 
-/** Opens the file picker and adds what was chosen (PDF / Word, size and count checked). */
+/** Opens the file picker and adds what was chosen (PDF / Word / Excel, size and count checked). */
 export async function pickWorkFiles(
   files: WorkFile[],
   onChange: (files: WorkFile[]) => void,

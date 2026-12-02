@@ -73,15 +73,19 @@ const EXT_MIME: Record<string, string> = {
   pdf: 'application/pdf',
   doc: 'application/msword',
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xls: 'application/vnd.ms-excel',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  csv: 'text/csv',
 };
 
-export type DocumentKind = 'image' | 'pdf' | 'word' | 'other';
+export type DocumentKind = 'image' | 'pdf' | 'word' | 'excel' | 'other';
 
 export function documentKind(mime: string | null | undefined): DocumentKind {
   if (!mime) return 'image'; // rows from before mime types were stored
   if (mime.startsWith('image/')) return 'image';
   if (mime === 'application/pdf') return 'pdf';
   if (mime.includes('word')) return 'word';
+  if (mime.includes('spreadsheet') || mime.includes('excel') || mime === 'text/csv') return 'excel';
   return 'other';
 }
 
@@ -150,11 +154,14 @@ async function shrinkPhoto(uri: string): Promise<{ uri: string; shrunk: boolean 
   }
 }
 
-/** What check-in / check-out may attach. */
+/** What check-in / check-out may attach (Excel and CSV from 085). */
 export const WORK_FILE_TYPES = [
   'application/pdf',
   'application/msword',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.ms-excel',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'text/csv',
 ];
 export const MAX_WORK_FILES = 5;
 export const MAX_WORK_FILE_BYTES = 20 * 1024 * 1024;
@@ -242,7 +249,7 @@ export async function uploadDocument(params: {
     const rawExt = (source.split('.').pop()?.split('?')[0] || '').toLowerCase();
     // Anything else (Excel, zip…) used to be saved as a ".jpg" — a blank "image".
     if (!EXT_MIME[rawExt] && mimeType && !mimeType.startsWith('image/') && mimeType !== 'application/pdf') {
-      return { success: false, error: 'Only photos, PDF and Word files can be uploaded' };
+      return { success: false, error: 'Only photos, PDF, Word and Excel files can be uploaded' };
     }
     let ext = EXT_MIME[rawExt] ? rawExt : mimeType === 'application/pdf' ? 'pdf' : 'jpg';
     let mime = mimeType && Object.values(EXT_MIME).includes(mimeType) ? mimeType : EXT_MIME[ext];
@@ -341,7 +348,9 @@ export async function openDocumentFile(doc: EmployeeDocument, signedUrl: string)
           error:
             documentKind(doc.mime_type) === 'word'
               ? 'No app can open Word files. Install Google Docs or Microsoft Word.'
-              : 'No app can open this file. Install a PDF viewer.',
+              : documentKind(doc.mime_type) === 'excel'
+                ? 'No app can open Excel files. Install Google Sheets or Microsoft Excel.'
+                : 'No app can open this file. Install a PDF viewer.',
         };
       }
       return { success: true, data: undefined };

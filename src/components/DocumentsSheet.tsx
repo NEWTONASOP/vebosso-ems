@@ -1,6 +1,6 @@
 // ============================================================================
 // VEBOSSO EMS — Documents Sheet
-// One person's documents — photos, PDFs and Word files. The owner can add,
+// One person's documents — photos, PDFs, Word and Excel files. The owner can add,
 // rename and delete anyone's; everyone else can only view and add their own
 // (enforced by RLS). Images preview in place; PDF/Word open in the phone's app.
 // Uploads by members/managers wait for the owner to approve them or send them back.
@@ -61,11 +61,15 @@ const FILE_TYPES = [
   'application/pdf',
   'application/msword',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.ms-excel',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  'text/csv',
 ];
 
 const KIND_BADGE: Record<Exclude<DocumentKind, 'image'>, { label: string; color: string; bg: string }> = {
   pdf: { label: 'PDF', color: T.coral, bg: T.coralSoft },
   word: { label: 'DOC', color: T.blue, bg: T.blueSoft },
+  excel: { label: 'XLS', color: T.green, bg: T.greenSoft },
   other: { label: 'FILE', color: T.inkSoft, bg: T.soft },
 };
 
@@ -552,9 +556,9 @@ export const DocumentsSheet = memo(function DocumentsSheet({
             <Feather name="camera" size={17} color={T.ink} />
             <Text style={styles.addBtnText}>Camera</Text>
           </Pressable>
-          <Pressable style={styles.addBtn} onPress={pickFile} accessibilityLabel="Add PDF or Word files">
+          <Pressable style={styles.addBtn} onPress={pickFile} accessibilityLabel="Add PDF, Word or Excel files">
             <Feather name="file-plus" size={17} color={T.ink} />
-            <Text style={styles.addBtnText}>PDF / Word</Text>
+            <Text style={styles.addBtnText}>Files</Text>
           </Pressable>
         </View>
       </View>
