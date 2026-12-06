@@ -8,9 +8,9 @@
 // ============================================================================
 
 import { Feather } from '@expo/vector-icons';
-import { format, parseISO } from 'date-fns';
+import { addDays, format, parseISO } from 'date-fns';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { SmoothTextInput as TextInput } from '../../../components/SmoothTextInput';
 import { Menu, Snackbar, Text } from 'react-native-paper';
@@ -18,7 +18,7 @@ import { BillSettingsSheet } from '../../../components/BillSettingsSheet';
 import { AppTheme as T, appSoftShadow, screenChrome } from '../../../constants/theme';
 import { rupees } from '../../../lib/accounts';
 import { BRAND_KEYS, BRANDS, brandOf } from '../../../lib/billBrands';
-import { BILL_STATUS_TONE, BillSummary, billTotals, fetchBills, KIND_LABEL, KIND_TAB, printState, setBillListOrder, STATUS_LABEL } from '../../../lib/bills';
+import { BILL_STATUS_TONE, BillSummary, billTotals, completePastBills, fetchBills, KIND_LABEL, KIND_TAB, printState, setBillListOrder, STATUS_LABEL } from '../../../lib/bills';
 import { useMyAccess } from '../../../lib/accessRules';
 import { syncBillAlarms } from '../../../lib/billAlarms';
 import { useFeatureBase } from '../../../lib/featureAccess';
@@ -61,8 +61,8 @@ function kindLook(k: BillKind, brand: BillBrand) {
 const FILTERS: Record<BillKind, Filter[]> = {
   estimate: ['all', 'draft', 'trash'],
   client: ['all', 'pending', 'completed', 'draft', 'trash'],
-  // Packages are never completed (077).
-  package: ['all', 'draft', 'trash'],
+  // Packages are completed like client bills (086).
+  package: ['all', 'pending', 'completed', 'draft', 'trash'],
 };
 
 // Remembered while the app is open, so coming back to Bills keeps the brand.
@@ -114,7 +114,10 @@ export default function BillsScreen() {
   useFocusEffect(
     useCallback(() => {
       let active = true;
-      fetchBills().then((res) => active && apply(res));
+      // Past events move to Completed first (086), then the list loads.
+      completePastBills()
+        .then(() => fetchBills())
+        .then((res) => active && apply(res));
       return () => {
         active = false;
       };
@@ -184,13 +187,24 @@ export default function BillsScreen() {
   useEffect(() => setBillListOrder(shown), [shown]);
   // A page at a time — a year of bills was slow to draw.
   const billPage = usePaged(shown, `${brand}-${kind}-${filter}-${query}-${sort}`);
+  // Client bills and packages in event-date order: a line above each date
+  // saying how many events it has ("Sat, 12 Dec · 3 events").
+  const dayHeads = sort === 'function' && (kind === 'client' || kind === 'package');
+  const perDate = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const b of shown) if (b.function_date) m.set(b.function_date, (m.get(b.function_date) ?? 0) + 1);
+    return m;
+  }, [shown]);
+  const tomorrow = format(addDays(new Date(), 1), 'yyyy-MM-dd');
+  const dayLabel = (d: string) =>
+    d === today ? 'Today' : d === tomorrow ? 'Tomorrow' : format(parseISO(d), 'd MMM yyyy, EEE');
 
   const look = kindLook(kind, brand);
 
   const switchKind = (k: BillKind) => {
     setKind(k);
-    // Client bills open on what still needs work; estimates have no Pending.
-    setFilter(k === 'client' ? 'pending' : 'all');
+    // Client bills and packages open on what still needs work; estimates have no Pending.
+    setFilter(k === 'client' || k === 'package' ? 'pending' : 'all');
   };
 
   return (
@@ -376,12 +390,19 @@ export default function BillsScreen() {
           </View>
         ) : (
           <>
-          {billPage.items.map((b) => {
+          {billPage.items.map((b, i) => {
             const t = billTotals(b);
             const tone = BILL_STATUS_TONE[b.status];
+            const newDay = dayHeads && b.function_date && b.function_date !== billPage.items[i - 1]?.function_date;
+            const n = b.function_date ? perDate.get(b.function_date) ?? 0 : 0;
             return (
+              <Fragment key={b.id}>
+              {newDay ? (
+                <Text style={styles.dayHead}>
+                  {dayLabel(b.function_date!)} · {n} {n === 1 ? 'event' : 'events'}
+                </Text>
+              ) : null}
               <Pressable
-                key={b.id}
                 onPress={() => router.push(`${base}/${b.id}` as any)}
                 style={({ pressed }) => [styles.card, pressed && { opacity: 0.85 }]}
                 accessibilityRole="button"
@@ -399,7 +420,7 @@ export default function BillsScreen() {
                       </View>
                     ) : null}
                     {/* Not when the filter already says it (e.g. "Pending" under Pending). */}
-                    {(kind === 'client' || b.status === 'draft' || b.status === 'trash') && b.status !== filter ? (
+                    {(kind === 'client' || kind === 'package' || b.status === 'draft' || b.status === 'trash') && b.status !== filter ? (
                       <View style={[styles.status, { backgroundColor: tone.bg }]}>
                         <Text style={[styles.statusText, { color: tone.color }]}>{STATUS_LABEL[b.status]}</Text>
                       </View>
@@ -433,6 +454,7 @@ export default function BillsScreen() {
                   </Text>
                 </View>
               </Pressable>
+              </Fragment>
             );
           })}
           <ShowMore page={billPage} />
@@ -571,6 +593,7 @@ const styles = StyleSheet.create({
   empty: { alignItems: 'center', gap: 8, paddingVertical: 40 },
   emptyText: { fontFamily: 'Inter_500Medium', fontSize: 14, color: T.mute },
   card: { backgroundColor: T.card, borderRadius: 18, padding: 14, gap: 3, ...appSoftShadow },
+  dayHead: { fontFamily: 'Inter_700Bold', fontSize: 12.5, color: T.inkSoft, marginTop: 6, marginBottom: -2, marginLeft: 4 },
   cardTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   number: { fontFamily: 'Inter_700Bold', fontSize: 12.5, color: T.mute, letterSpacing: 0.4 },
   status: { paddingHorizontal: 9, paddingVertical: 3, borderRadius: 9 },

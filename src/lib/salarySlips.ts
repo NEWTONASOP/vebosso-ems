@@ -4,12 +4,13 @@
 //
 //   per day   = monthly salary ÷ days the month counts as (days in the month,
 //               26 or 30 — chosen on the slip)
-//   unpaid    = absent + leaves taken beyond the paid leaves allowed
+//   unpaid    = absent days (approved leave counts as absent: it is unpaid)
 //   paid days = those days − unpaid
 //   earned    = per day × paid days
 //   net       = earned + additions − deductions
 //
-// The attendance counts start from EMS (check-ins, approved leave, Sundays)
+// The attendance counts start from EMS (check-ins, and the person's weekly
+// off days from their employee details)
 // and the owner corrects them (someone worked but didn't check in…). Issuing
 // shows the slip to the person, tells them, and marks the month paid with the
 // net amount. The slip is a PDF to share or send on WhatsApp.
@@ -80,10 +81,6 @@ export interface SlipInput {
   day_basis: DayBasis;
   present_days: number;
   off_days: number;
-  /** Approved leaves (approved leave in EMS). */
-  leave_days: number;
-  /** Paid leaves allowed this month; leaves taken beyond this are unpaid. */
-  paid_leave_days: number;
   absent_days: number;
   additions: SlipLine[];
   deductions: SlipLine[];
@@ -98,8 +95,7 @@ const sum = (lines: SlipLine[]) => r2(lines.reduce((s, l) => s + (Number(l.amoun
 /** The slip's sums, from what was filled in. Paid days never go below 0. */
 export function computeSlip(month: Date, i: SlipInput) {
   const basisDays = i.day_basis === 'month' ? getDaysInMonth(month) : Number(i.day_basis);
-  const unpaidLeave = Math.max(0, i.leave_days - i.paid_leave_days);
-  const unpaid = i.absent_days + unpaidLeave;
+  const unpaid = i.absent_days;
   const paidDays = Math.max(0, basisDays - unpaid);
   const perDay = basisDays ? i.monthly_salary / basisDays : 0;
   const earned = Math.round(perDay * paidDays);
@@ -117,18 +113,34 @@ export function computeSlip(month: Date, i: SlipInput) {
   };
 }
 
-/** Attendance counts for the month from EMS, to start the slip from. */
-export function attendanceFromEms(month: Date, logs: WorkLog[], leaves: LeaveRequest[]) {
+/**
+ * Attendance counts for the month from EMS, to start the slip from. A day
+ * with a check-in is present; a weekly off day (from the person's employee
+ * details: "Sun", "Tue"…) without one is off; any other past day without
+ * one is absent — approved leave included, as leave is unpaid. Days not
+ * reached yet (a slip made early) count as neither.
+ */
+export function attendanceFromEms(month: Date, logs: WorkLog[], leaves: LeaveRequest[], weeklyOff: string[]) {
   const today = format(new Date(), 'yyyy-MM-dd');
   const { days } = buildMonth(month, logs, leaves, today);
-  const count = (k: string[]) => days.filter((d) => k.includes(d.kind)).length;
-  return {
-    present_days: count(['present', 'working', 'pending']),
-    off_days: count(['sunday']),
-    leave_days: count(['leave']),
-    // Days not reached yet (a slip made early) aren't counted as absent.
-    absent_days: count(['absent', 'rejected']),
-  };
+  const offs = new Set(weeklyOff);
+  let present = 0;
+  let off = 0;
+  let absent = 0;
+  for (const d of days) {
+    if (d.kind === 'present' || d.kind === 'working' || d.kind === 'pending') present++;
+    else if (d.kind === 'rejected') absent++;
+    else if (offs.has(format(d.date, 'EEE'))) off++;
+    else if (d.kind !== 'upcoming') absent++;
+  }
+  return { present_days: present, off_days: off, absent_days: absent };
+}
+
+/** The person's weekly off days ("Sun", "Tue"…) from their employee details; Sunday when none are set. */
+export async function fetchWeeklyOff(userId: string): Promise<{ days: string[]; fromDetails: boolean }> {
+  const { data } = await supabase.from('employee_details').select('weekly_off').eq('user_id', userId).maybeSingle();
+  const days = ((data as { weekly_off?: string[] | null } | null)?.weekly_off ?? []).filter(Boolean);
+  return days.length ? { days, fromDetails: true } : { days: ['Sun'], fromDetails: false };
 }
 
 export const monthRange = (month: Date) => ({
@@ -179,8 +191,9 @@ export async function saveSlip(userId: string, month: Date, input: SlipInput, ex
     basis_days: c.basisDays,
     present_days: input.present_days,
     off_days: input.off_days,
-    leave_days: input.leave_days,
-    paid_leave_days: input.paid_leave_days,
+    // Leave is part of Absent now; these stay 0.
+    leave_days: 0,
+    paid_leave_days: 0,
     absent_days: input.absent_days,
     unpaid_days: c.unpaidDays,
     paid_days: c.paidDays,
@@ -344,10 +357,10 @@ async function slipHtml(s: SalarySlip) {
 
   <h2>Attendance</h2>
   <table class="att">
-    <tr class="h"><td>Present</td><td>Sundays / off</td><td>Approved leaves</td><td>Paid leaves allowed</td><td>Absent</td><td>Unpaid days</td><td>Paid days</td></tr>
-    <tr><td>${s.present_days}</td><td>${s.off_days}</td><td>${s.leave_days}</td><td>${s.paid_leave_days}</td><td>${s.absent_days}</td><td>${s.unpaid_days}</td><td><b>${s.paid_days}</b></td></tr>
+    <tr class="h"><td>Present</td><td>Weekly off</td><td>Absent</td><td>Paid days</td></tr>
+    <tr><td>${s.present_days}</td><td>${s.off_days}</td><td>${s.absent_days}</td><td><b>${s.paid_days}</b></td></tr>
   </table>
-  <div class="note">Per day ${esc(inr(s.per_day))} (${esc(inr(s.monthly_salary))} ÷ ${s.basis_days}). Unpaid days = ${s.absent_days} absent${Math.max(0, s.leave_days - s.paid_leave_days) ? ` + ${Math.max(0, s.leave_days - s.paid_leave_days)} leave over the allowed` : ''}. Paid days = ${s.basis_days} − ${s.unpaid_days}.</div>
+  <div class="note">Per day ${esc(inr(s.per_day))} (${esc(inr(s.monthly_salary))} ÷ ${s.basis_days}). Paid days = ${s.basis_days} − ${s.unpaid_days} absent.</div>
 
   <div class="cols">
     <div>

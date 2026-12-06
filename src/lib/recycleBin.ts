@@ -27,7 +27,10 @@ export type BinTable =
   | 'employee_documents'
   | 'employee_details'
   | 'work_log_remarks'
-  | 'announcements';
+  | 'announcements'
+  | 'production_orders'
+  | 'production_order_lines'
+  | 'production_order_people';
 
 /** One delete: what was deleted, and what went with it. */
 export interface BinItem {
@@ -55,6 +58,10 @@ export const BIN_KINDS: Record<BinTable, { one: string; many: string; icon: stri
   employee_details: { one: 'Employee details', many: 'employee details', icon: 'user', group: 'team' },
   work_log_remarks: { one: 'Check-in remark', many: 'remarks', icon: 'message-square', group: 'other' },
   announcements: { one: 'Announcement', many: 'announcements', icon: 'bell', group: 'other' },
+  // Production orders (087): an order comes back with its items and people.
+  production_orders: { one: 'Production order', many: 'production orders', icon: 'package', group: 'other' },
+  production_order_lines: { one: 'Order item', many: 'order items', icon: 'list', group: 'other' },
+  production_order_people: { one: 'Assigned person', many: 'assigned people', icon: 'user', group: 'other' },
 };
 
 const kindOf = (table: string) =>

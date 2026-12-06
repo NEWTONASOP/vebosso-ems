@@ -297,13 +297,13 @@ function EventAlarmsRow() {
     ? `Needs: ${state.problems.map((p) => p.text).join(' · ')}`
     : state.next
       ? `Next: ${state.next}`
-      : `Rings 2 days and 1 day before each pending client bill, ${time}`;
+      : `Rings on each event day at ${time} · each bill notifies 2 days and 1 day before`;
 
   const open = () => {
     const fix = state.problems[0];
     Alert.alert(
       'Event alarms',
-      `This phone rings like an alarm at ${time}, 2 days and 1 day before every pending client bill's event.` +
+      `On each day with pending events (client bills and packages) this phone rings like an alarm at ${time}, saying how many there are today. Each bill also gets a notification 2 days and 1 day before, at the same time.` +
         (fix ? `\n\nTo ring properly: ${state.problems.map((p) => p.text).join('; ')}.` : ''),
       [
         ...(fix ? [{ text: 'Allow', onPress: () => BillAlarm.openSettings(fix.which) }] : []),

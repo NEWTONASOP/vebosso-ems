@@ -3,6 +3,8 @@
 // The bottom sheet shell (title, scrolling body, Close) shared by the
 // documents, salary, tasks and message sheets. With `inline`, the same body
 // and footer render in place instead — e.g. as a dropdown inside another sheet.
+// With `onBack`, the phone's back button goes one step back inside the sheet
+// (a slip → the list of slips) instead of closing it; × still closes.
 // ============================================================================
 
 import { Feather } from '@expo/vector-icons';
@@ -29,6 +31,8 @@ interface SheetFrameProps {
   inline?: boolean;
   /** Keep the body scrolled to the bottom as it grows (chat). */
   stickToEnd?: boolean;
+  /** An inner page is open: the phone's back button goes back to the page before. */
+  onBack?: () => void;
 }
 
 export function SheetFrame({
@@ -43,6 +47,7 @@ export function SheetFrame({
   footer,
   inline,
   stickToEnd,
+  onBack,
 }: SheetFrameProps) {
   const lifted = useSheetLift();
   const entrance = useSheetEntrance('sheet');
@@ -59,6 +64,14 @@ export function SheetFrame({
     Keyboard.dismiss();
     onDismiss();
   };
+  // Back button (or a tap outside) with an inner page open: one step back,
+  // not closed. The × at the top always closes.
+  const back = onBack
+    ? () => {
+        Keyboard.dismiss();
+        onBack();
+      }
+    : dismiss;
   if (!visible) return null;
 
   if (inline) {
@@ -72,7 +85,7 @@ export function SheetFrame({
 
   return (
     <Portal>
-      <Modal visible onDismiss={dismiss} contentContainerStyle={[styles.container, lifted, entrance]}>
+      <Modal visible onDismiss={back} contentContainerStyle={[styles.container, lifted, entrance]}>
         <FieldChainScope>
         <View style={styles.inner}>
           <View style={styles.header}>

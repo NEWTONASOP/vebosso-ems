@@ -351,3 +351,41 @@ export function addNotificationReceivedListener(
   }
   return expoNotifications.addNotificationReceivedListener(callback);
 }
+
+// ---------------------------------------------------------------------------
+// Event reminders (owner's phone): one plain notification per bill, set on the
+// phone for 2 days and 1 day before its event. Replaced as a whole each time
+// the list is worked out (billAlarms.ts), like the event alarms.
+
+export interface EventReminder {
+  at: number;
+  title: string;
+  body: string;
+  billId: string;
+}
+
+const EVENT_REMINDER = 'bill_event';
+
+/** Swap this phone's event reminders for `list` (empty clears them). Phone only. */
+export async function replaceEventReminders(list: EventReminder[]): Promise<void> {
+  if (!expoNotifications || Platform.OS === 'web') return;
+  try {
+    await ensureAndroidNotificationChannels();
+    const scheduled = await expoNotifications.getAllScheduledNotificationsAsync();
+    await Promise.all(
+      scheduled
+        .filter((n) => (n.content.data as Record<string, unknown> | undefined)?.type === EVENT_REMINDER)
+        .map((n) => expoNotifications.cancelScheduledNotificationAsync(n.identifier)),
+    );
+    const now = Date.now();
+    for (const r of list) {
+      if (r.at <= now) continue;
+      await expoNotifications.scheduleNotificationAsync({
+        content: { title: r.title, body: r.body, data: { type: EVENT_REMINDER, bill_id: r.billId } },
+        trigger: { type: expoNotifications.SchedulableTriggerInputTypes.DATE, date: r.at, channelId: 'default' },
+      });
+    }
+  } catch (error) {
+    if (__DEV__) console.error('Could not set event reminders:', error);
+  }
+}

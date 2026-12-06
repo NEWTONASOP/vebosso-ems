@@ -203,7 +203,7 @@ export function OrderScreen({ backTo }: { backTo: string }) {
     if (!order) return;
     Alert.alert(
       'Delete this order?',
-      isDraft ? 'It has not been assigned yet.' : 'Its items go back into stock.',
+      `${isDraft ? '' : 'Its items go back into stock. '}You can bring it back from the Recycle bin.`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -523,7 +523,7 @@ export function OrderScreen({ backTo }: { backTo: string }) {
           line={null}
           onDismiss={() => setSheet(null)}
           onSave={async (f) => {
-            const res = await addExtraLine(order.id, f.name, f.qty, f.note);
+            const res = await addExtraLine(order.id, f.name, f.qty, f.note, f.photo);
             if (!res.success) return res.error;
             putLine(res.data);
             return null;
@@ -538,7 +538,10 @@ export function OrderScreen({ backTo }: { backTo: string }) {
           onDismiss={() => setSheet(null)}
           onSave={async (f) => {
             const l = sheet.line;
-            const res = await updateLine(l.id, l.source === 'stock' ? { qty: f.qty, note: f.note } : { name: f.name, qty: f.qty, note: f.note });
+            const res = await updateLine(
+              l.id,
+              l.source === 'stock' ? { qty: f.qty, note: f.note } : { name: f.name, qty: f.qty, note: f.note, photo: f.photo },
+            );
             if (!res.success) return res.error;
             putLine(res.data);
             if (!isDraft && l.item_id && l.qty != null && f.qty != null) {

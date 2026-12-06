@@ -1,33 +1,23 @@
 // ============================================================================
 // VEBOSSO EMS — Owner Production
 // Stock: the godown's stock, category by category (Flower, Machines…). Tap a
-// category for its items; the search box looks through every item.
+// category for its folders and items; the search box looks through every item.
 // Orders: what goes to each event, made from a bill and shared with people
 // (081). Owner only.
 // ============================================================================
 
 import { Feather } from '@expo/vector-icons';
-import { Image } from 'expo-image';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
-import { Menu, Snackbar, Text } from 'react-native-paper';
+import { Snackbar, Text } from 'react-native-paper';
 import { OrdersList } from '../../../components/OrdersList';
-import { PaperOutlinedField } from '../../../components/PaperOutlinedField';
+import { CategoryRows, useCategoryEditor } from '../../../components/ProductionCategoryRows';
 import { ProductionItemGrid, useStockStepper } from '../../../components/ProductionItems';
 import { ProductionItemSheet } from '../../../components/ProductionItemSheet';
-import { SheetFrame } from '../../../components/SheetFrame';
 import { SmoothTextInput as TextInput } from '../../../components/SmoothTextInput';
 import { AppTheme as T, screenChrome } from '../../../constants/theme';
-import { Alert } from '../../../lib/alert';
-import { imageThumb } from '../../../lib/cloudinary';
-import {
-  addProductionCategory,
-  deleteProductionCategory,
-  fetchProductionCategories,
-  fetchProductionItems,
-  renameProductionCategory,
-} from '../../../lib/production';
+import { categoryPath, childrenOf, fetchProductionCategories, fetchProductionItems } from '../../../lib/production';
 import { createOrder, fetchOrderPeople, fetchOrders, type OrderSummary } from '../../../lib/productionOrders';
 import { ProductionCategory, ProductionItem } from '../../../types/database';
 
@@ -42,10 +32,6 @@ export default function ProductionScreen() {
   const [error, setError] = useState('');
   const [snack, setSnack] = useState('');
   const [query, setQuery] = useState('');
-  const [menuFor, setMenuFor] = useState<string | null>(null);
-  // Adding (no id) or renaming (id) a category.
-  const [naming, setNaming] = useState<{ id: string | null; text: string } | null>(null);
-  const [savingName, setSavingName] = useState(false);
   const [openItem, setOpenItem] = useState<ProductionItem | null>(null);
   const [tab, setTab] = useState<'stock' | 'orders'>('stock');
   const [orders, setOrders] = useState<OrderSummary[]>([]);
@@ -90,58 +76,20 @@ export default function ProductionScreen() {
 
   const step = useStockStepper(setItems, setSnack);
 
-  const byCategory = useMemo(() => {
-    const map = new Map<string, ProductionItem[]>();
-    for (const it of items) map.set(it.category_id, [...(map.get(it.category_id) ?? []), it]);
-    return map;
-  }, [items]);
-
-  const categoryName = (id: string) => categories.find((c) => c.id === id)?.name ?? null;
+  const categoryName = (id: string) => categoryPath(categories, id) || null;
+  const editor = useCategoryEditor({ all: categories, items, setCategories, onSnack: setSnack });
+  const topLevel = useMemo(() => childrenOf(categories, null), [categories]);
 
   const q = query.trim().toLowerCase();
   const matches = useMemo(
     () =>
       q
         ? items.filter((it) =>
-            [it.name, it.description, categories.find((c) => c.id === it.category_id)?.name].some((f) => f?.toLowerCase().includes(q)),
+            [it.name, it.description, categoryPath(categories, it.category_id)].some((f) => f?.toLowerCase().includes(q)),
           )
         : [],
     [items, categories, q],
   );
-
-  const saveName = async () => {
-    if (!naming) return;
-    setSavingName(true);
-    const res = naming.id ? await renameProductionCategory(naming.id, naming.text) : await addProductionCategory(naming.text);
-    setSavingName(false);
-    if (!res.success) return setSnack(res.error);
-    setCategories((list) =>
-      [...list.filter((c) => c.id !== res.data.id), res.data].sort((a, b) => a.name.localeCompare(b.name)),
-    );
-    setSnack(naming.id ? 'Renamed' : `${res.data.name} added`);
-    setNaming(null);
-  };
-
-  const confirmDelete = (c: ProductionCategory) => {
-    const count = byCategory.get(c.id)?.length ?? 0;
-    if (count) {
-      Alert.alert(`${c.name} has ${plural(count, 'item', 'items')}`, 'Delete the items in it first, then remove the category.');
-      return;
-    }
-    Alert.alert(`Remove ${c.name}?`, 'This category has no items.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Remove',
-        style: 'destructive',
-        onPress: async () => {
-          const res = await deleteProductionCategory(c.id);
-          if (!res.success) return setSnack(res.error);
-          setCategories((list) => list.filter((x) => x.id !== c.id));
-          setSnack(`${c.name} removed`);
-        },
-      },
-    ]);
-  };
 
   return (
     <View style={screenChrome.root}>
@@ -158,7 +106,7 @@ export default function ProductionScreen() {
         </View>
         <Pressable
           style={({ pressed }) => [screenChrome.primaryPill, (pressed || creating) && { opacity: 0.9 }]}
-          onPress={() => (tab === 'orders' ? void newOrder() : setNaming({ id: null, text: '' }))}
+          onPress={() => (tab === 'orders' ? void newOrder() : editor.startAdd(null))}
           disabled={creating}
           accessibilityRole="button"
           accessibilityLabel={tab === 'orders' ? 'New order' : 'Add category'}
@@ -224,94 +172,21 @@ export default function ProductionScreen() {
           ) : (
             <Empty title="No matches" sub="Try a different search." />
           )
-        ) : categories.length === 0 ? (
+        ) : topLevel.length === 0 ? (
           <Empty title="No categories yet" sub="Add one, like Flower or Machines, then add items to it." />
         ) : (
-          categories.map((c) => {
-            const list = byCategory.get(c.id) ?? [];
-            const cover = list.find((it) => it.photo)?.photo;
-            return (
-              <Pressable
-                key={c.id}
-                onPress={() => router.push(`/(owner)/production/${c.id}` as any)}
-                style={({ pressed }) => [styles.row, pressed && { opacity: 0.85 }]}
-                accessibilityRole="button"
-                accessibilityLabel={`${c.name}, ${plural(list.length, 'item', 'items')}`}
-              >
-                {cover ? (
-                  <Image source={{ uri: imageThumb(cover, 120) }} style={styles.cover} contentFit="cover" />
-                ) : (
-                  <View style={[styles.cover, styles.coverEmpty]}>
-                    <Feather name="package" size={18} color={T.mute} />
-                  </View>
-                )}
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text style={styles.rowName} numberOfLines={1}>
-                    {c.name}
-                  </Text>
-                  <Text style={styles.rowMeta} numberOfLines={1}>
-                    {list.length ? plural(list.length, 'item', 'items') : 'No items yet'}
-                  </Text>
-                </View>
-                <Menu
-                  visible={menuFor === c.id}
-                  onDismiss={() => setMenuFor(null)}
-                  anchor={
-                    <Pressable onPress={() => setMenuFor(c.id)} style={styles.more} hitSlop={6} accessibilityLabel={`More for ${c.name}`}>
-                      <Feather name="more-vertical" size={16} color={T.ink} />
-                    </Pressable>
-                  }
-                  contentStyle={styles.menu}
-                >
-                  <Menu.Item
-                    leadingIcon="pencil-outline"
-                    title="Rename"
-                    onPress={() => {
-                      setMenuFor(null);
-                      setNaming({ id: c.id, text: c.name });
-                    }}
-                  />
-                  <Menu.Item
-                    leadingIcon="trash-can-outline"
-                    title="Remove category"
-                    titleStyle={{ color: T.coral }}
-                    onPress={() => {
-                      setMenuFor(null);
-                      confirmDelete(c);
-                    }}
-                  />
-                </Menu>
-                <Feather name="chevron-right" size={18} color={T.mute} />
-              </Pressable>
-            );
-          })
+          <CategoryRows
+            list={topLevel}
+            all={categories}
+            items={items}
+            onOpen={(c) => router.push(`/(owner)/production/${c.id}` as any)}
+            onRename={editor.startRename}
+            onRemove={editor.remove}
+          />
         )}
       </ScrollView>
 
-      {naming ? (
-        <SheetFrame
-          visible
-          onDismiss={() => setNaming(null)}
-          title={naming.id ? 'Rename category' : 'Add a category'}
-          subtitle="Like Flower, Machines or Welcome boards"
-          icon="package"
-          footer={
-            <Pressable style={styles.saveBtn} onPress={() => void saveName()} disabled={savingName}>
-              {savingName ? <ActivityIndicator color={T.white} /> : <Text style={styles.saveText}>{naming.id ? 'Save' : 'Add category'}</Text>}
-            </Pressable>
-          }
-        >
-          <PaperOutlinedField
-            label="Category name"
-            value={naming.text}
-            onChangeText={(t) => setNaming({ id: naming.id, text: t })}
-            maxLength={80}
-            autoFocus
-            returnKeyType="done"
-            onSubmitEditing={() => void saveName()}
-          />
-        </SheetFrame>
-      ) : null}
+      {editor.sheet}
 
       {openItem ? (
         <ProductionItemSheet
@@ -360,24 +235,6 @@ const styles = StyleSheet.create({
   search: { flex: 1, fontFamily: 'Inter_400Regular', fontSize: 14, color: T.ink },
   body: { paddingHorizontal: 20, paddingBottom: 130 },
   error: { fontFamily: 'Inter_500Medium', fontSize: 13, color: T.coral, marginBottom: 10 },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    borderRadius: 18,
-    paddingVertical: 10,
-    paddingHorizontal: 10,
-    marginBottom: 10,
-    ...screenChrome.card,
-  },
-  cover: { width: 48, height: 48, borderRadius: 12, backgroundColor: T.soft },
-  coverEmpty: { alignItems: 'center', justifyContent: 'center' },
-  rowName: { fontFamily: 'Inter_700Bold', fontSize: 15.5, color: T.ink },
-  rowMeta: { fontFamily: 'Inter_400Regular', fontSize: 12.5, color: T.mute, marginTop: 1 },
-  more: { width: 32, height: 32, borderRadius: 11, backgroundColor: T.soft, alignItems: 'center', justifyContent: 'center' },
-  menu: { backgroundColor: T.card, borderRadius: 14 },
-  saveBtn: { height: 48, borderRadius: 999, backgroundColor: T.charcoal, alignItems: 'center', justifyContent: 'center' },
-  saveText: { fontFamily: 'Inter_600SemiBold', fontSize: 15, color: T.white },
   empty: { alignItems: 'center', gap: 6, paddingVertical: 48, paddingHorizontal: 20 },
   emptyTitle: { fontFamily: 'Inter_700Bold', fontSize: 16, color: T.ink, marginTop: 4 },
   emptySub: { fontFamily: 'Inter_400Regular', fontSize: 14, color: T.mute, textAlign: 'center' },

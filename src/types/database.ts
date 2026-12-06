@@ -773,6 +773,8 @@ export interface SessionWithProfile extends Session {
 export interface ProductionCategory {
   id: string;
   name: string;
+  /** The folder it sits in (087); null = top level. Missing before 087. */
+  parent_id?: string | null;
   created_by: string | null;
   created_at: string;
 }

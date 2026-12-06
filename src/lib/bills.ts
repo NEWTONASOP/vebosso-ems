@@ -71,6 +71,15 @@ const PRINT_COLUMNS = ['printed_at', 'last_printed_at'] as const;
 
 export type BillSummary = Pick<Bill, (typeof BILL_LIST_COLUMNS)[number] | (typeof PRINT_COLUMNS)[number]>;
 
+/**
+ * Pending client bills and packages whose event is over move to Completed —
+ * at 12:00 noon the day after (086). The database also does this daily; this
+ * catches up if that run was missed. Quietly does nothing before 086 is run.
+ */
+export async function completePastBills(): Promise<void> {
+  await supabase.rpc('complete_past_bills').then(() => undefined, () => undefined);
+}
+
 export async function fetchBills(): Promise<Result<BillSummary[]>> {
   const read = (cols: readonly string[]) =>
     supabase.from('bills').select(cols.join(',')).order('updated_at', { ascending: false });

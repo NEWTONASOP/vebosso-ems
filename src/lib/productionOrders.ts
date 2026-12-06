@@ -193,12 +193,18 @@ export async function addStockLines(orderId: string, picks: { item: ProductionIt
 }
 
 /** Anything else, as text ("Wire — buy from the market"). */
-export async function addExtraLine(orderId: string, name: string, qty: number | null, note: string): Promise<Result<ProductionOrderLine>> {
+export async function addExtraLine(
+  orderId: string,
+  name: string,
+  qty: number | null,
+  note: string,
+  photo: ProductionOrderLine['photo'] = null,
+): Promise<Result<ProductionOrderLine>> {
   const clean = name.trim().slice(0, 200);
   if (!clean) return { success: false, error: 'Write what it is' };
   const { data, error } = await supabase
     .from('production_order_lines')
-    .insert({ order_id: orderId, source: 'extra', name: clean, qty, note: opt(note) })
+    .insert({ order_id: orderId, source: 'extra', name: clean, qty, note: opt(note), photo })
     .select()
     .single();
   if (error) return fail(error);
@@ -208,9 +214,10 @@ export async function addExtraLine(orderId: string, name: string, qty: number | 
 /** The owner changes a line: how many, the note, and (for free text) what it is. */
 export async function updateLine(
   id: string,
-  fields: { qty?: number | null; note?: string; name?: string },
+  fields: { qty?: number | null; note?: string; name?: string; photo?: ProductionOrderLine['photo'] },
 ): Promise<Result<ProductionOrderLine>> {
   const patch: Record<string, unknown> = {};
+  if (fields.photo !== undefined) patch.photo = fields.photo;
   if (fields.qty !== undefined) patch.qty = fields.qty;
   if (fields.note !== undefined) patch.note = opt(fields.note);
   if (fields.name !== undefined) {

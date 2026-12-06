@@ -17,7 +17,7 @@ import { Menu, Snackbar, Text } from 'react-native-paper';
 import { AppTheme as T, screenChrome } from '../constants/theme';
 import { useMyAccess } from '../lib/accessRules';
 import { Alert } from '../lib/alert';
-import { addBanquet, contactName, deleteBanquet, fetchBanquets, fetchLabels, fetchLeads, leadPhones, markLeadsTouched } from '../lib/leads';
+import { addBanquet, contactName, deleteBanquet, deleteLeads, fetchBanquets, fetchLabels, fetchLeads, leadPhones, markLeadsTouched } from '../lib/leads';
 // Loaded on first use: the spreadsheet code is big and slowed down app start.
 const leadsFile = () => import('../lib/leadsFile');
 import { supabase } from '../lib/supabase';
@@ -198,6 +198,33 @@ export function LeadsScreen({ showBack }: { showBack?: boolean }) {
             const res = await deleteBanquet(g.banquet!.id);
             setSnack(res.success ? `${g.name} removed` : res.error);
             if (res.success) await load();
+          },
+        },
+      ]
+    );
+  };
+
+  /** Every lead in the group that this person may delete (their rules decide). */
+  const deletableIn = (g: Group) => g.leads.filter((l) => access.can('delete', { owner: l.created_by, target: l.banquet_id }));
+
+  const removeAllLeads = (g: Group) => {
+    const list = deletableIn(g);
+    if (!list.length) return;
+    const searching = !!query.trim();
+    Alert.alert(
+      `Delete ${list.length} ${list.length === 1 ? 'lead' : 'leads'}?`,
+      `${searching ? 'The leads matching your search' : 'Every lead'} in ${g.name}${
+        list.length < g.leads.length ? ` that you're allowed to delete` : ''
+      }. They go to the Recycle bin and can be brought back from there.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete all',
+          style: 'destructive',
+          onPress: async () => {
+            const res = await deleteLeads(list.map((l) => l.id));
+            setSnack(res.success ? `${res.data} ${res.data === 1 ? 'lead' : 'leads'} deleted` : res.error);
+            await load();
           },
         },
       ]
@@ -547,6 +574,17 @@ export function LeadsScreen({ showBack }: { showBack?: boolean }) {
                         onPress={() => {
                           setMenuFor(null);
                           void doExport([g], `${g.name} leads`);
+                        }}
+                      />
+                    ) : null}
+                    {deletableIn(g).length ? (
+                      <Menu.Item
+                        leadingIcon="delete-sweep-outline"
+                        title={query.trim() ? `Delete these ${deletableIn(g).length} leads` : 'Delete all leads'}
+                        titleStyle={{ color: T.coral }}
+                        onPress={() => {
+                          setMenuFor(null);
+                          removeAllLeads(g);
                         }}
                       />
                     ) : null}

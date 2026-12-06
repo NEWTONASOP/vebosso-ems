@@ -812,8 +812,8 @@ export default function BillEditorScreen() {
   const tone = BILL_STATUS_TONE[status];
   const saved = !!bill && status !== 'draft';
   const inTrash = status === 'trash';
-  // Estimates and packages have no Pending / Completed: a saved one is just that.
-  const statusLabel = form.kind !== 'client' && saved && !inTrash ? KIND_LABEL[form.kind] : STATUS_LABEL[status];
+  // Estimates have no Pending / Completed: a saved one is just that. Packages do (086).
+  const statusLabel = form.kind === 'estimate' && saved && !inTrash ? KIND_LABEL[form.kind] : STATUS_LABEL[status];
   // Per bill: whether their rules let them change it, or move it to trash (a change that needs both).
   const billFacts = bill ? { owner: bill.created_by, value: bill.brand } : undefined;
   const canEditBill = !bill || access.can('edit', billFacts);
@@ -936,7 +936,7 @@ export default function BillEditorScreen() {
               <View style={styles.actionsRow}>
                 <ActionBtn icon="share-2" label="Share PDF" busy={busy === 'share'} onPress={share} />
                 <ActionBtn icon="message-circle" label="WhatsApp" busy={busy === 'wa'} onPress={whatsapp} tint={T.green} />
-                {!canEditBill || form.kind === 'package' ? null : form.kind === 'estimate' ? (
+                {!canEditBill ? null : form.kind === 'estimate' ? (
                   <ActionBtn icon="arrow-right-circle" label="To client bill" busy={busy === 'convert'} onPress={convert} tint={T.violet} />
                 ) : status === 'completed' ? (
                   <ActionBtn icon="check-circle" label="Completed" busy={busy === 'status'} onPress={reopen} tint={T.green} />

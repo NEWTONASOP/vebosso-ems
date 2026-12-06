@@ -47,6 +47,74 @@ function Actions({ onRemove, onSave, saving, saveLabel }: { onRemove?: () => voi
   );
 }
 
+/**
+ * A line's photo: tap to add (camera or gallery; the file picker on the web)
+ * or to change it, × to take it off. Sent to Cloudinary as soon as it is picked.
+ */
+function LinePhoto({
+  photo,
+  onChange,
+  onBusy,
+  onError,
+}: {
+  photo: CloudImage | null;
+  onChange: (p: CloudImage | null) => void;
+  onBusy: (b: boolean) => void;
+  onError: (m: string) => void;
+}) {
+  const myName = useAuthStore((s) => s.profile?.full_name ?? null);
+  const [uploading, setUploading] = useState(false);
+
+  const pick = async (source: 'library' | 'camera') => {
+    onError('');
+    try {
+      const perm =
+        source === 'camera' ? await ImagePicker.requestCameraPermissionsAsync() : await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (perm.status !== 'granted') return onError('Permission is needed to add a photo');
+      const res =
+        source === 'camera'
+          ? await ImagePicker.launchCameraAsync({ quality: 0.8 })
+          : await ImagePicker.launchImageLibraryAsync({ mediaTypes: 'images', quality: 0.8 });
+      if (res.canceled || !res.assets?.length) return;
+      setUploading(true);
+      onBusy(true);
+      const up = await uploadImage(res.assets[0].uri, myName, PRODUCTION_IMAGE_PRESET);
+      if (up.success) onChange(up.data);
+      else onError(up.error);
+    } catch (e: any) {
+      onError(e?.message || 'Could not add the photo');
+    } finally {
+      setUploading(false);
+      onBusy(false);
+    }
+  };
+
+  const choose = () => {
+    if (Platform.OS === 'web') return void pick('library');
+    Alert.alert(photo ? 'Change photo' : 'Add photo', undefined, [
+      { text: 'Take a photo', onPress: () => void pick('camera') },
+      { text: 'Choose from gallery', onPress: () => void pick('library') },
+      { text: 'Cancel', style: 'cancel' },
+    ]);
+  };
+
+  return photo ? (
+    <View>
+      <Pressable onPress={choose} disabled={uploading} accessibilityRole="imagebutton" accessibilityLabel="Change photo">
+        <Image source={{ uri: photo.url }} style={styles.photo} contentFit="cover" />
+      </Pressable>
+      <Pressable style={styles.photoX} onPress={() => onChange(null)} hitSlop={6} accessibilityLabel="Remove photo">
+        <Feather name="x" size={14} color={T.white} />
+      </Pressable>
+    </View>
+  ) : (
+    <Pressable style={styles.addPhoto} onPress={choose} disabled={uploading} accessibilityRole="button" accessibilityLabel="Add photo">
+      {uploading ? <ActivityIndicator color={T.inkSoft} /> : <Feather name="camera" size={22} color={T.inkSoft} />}
+      <Text style={styles.addPhotoText}>{uploading ? 'Uploading…' : 'Add photo (optional)'}</Text>
+    </Pressable>
+  );
+}
+
 // ---------------------------------------------------------------------------
 
 export function OwnerLineSheet({
@@ -61,10 +129,12 @@ export function OwnerLineSheet({
   /** What Production has now, for a line from Production (with its unit). */
   stock?: string | null;
   onDismiss: () => void;
-  onSave: (fields: { name: string; qty: number | null; note: string }) => Promise<string | null>;
+  onSave: (fields: { name: string; qty: number | null; note: string; photo: CloudImage | null }) => Promise<string | null>;
   onRemove?: () => void;
 }) {
   const fromStock = line?.source === 'stock';
+  const [photo, setPhoto] = useState<CloudImage | null>(line?.photo ?? null);
+  const [uploading, setUploading] = useState(false);
   const [name, setName] = useState(line?.name ?? '');
   const [qty, setQty] = useState(line?.qty != null ? String(line.qty) : '');
   const [note, setNote] = useState(line?.note ?? '');
@@ -77,7 +147,7 @@ export function OwnerLineSheet({
     const q = readQty(qty, fromStock);
     if (!q.ok) return setError(q.error);
     setSaving(true);
-    const err = await onSave({ name, qty: q.qty, note });
+    const err = await onSave({ name, qty: q.qty, note, photo });
     setSaving(false);
     if (err) return setError(err);
     onDismiss();
@@ -90,8 +160,9 @@ export function OwnerLineSheet({
       title={line ? line.name : 'Other item'}
       subtitle={fromStock ? (stock != null ? `${stock} in stock` : 'From stock') : 'Not in stock'}
       icon={fromStock ? 'package' : 'edit-3'}
-      footer={<Actions onRemove={onRemove} onSave={() => void save()} saving={saving} saveLabel={line ? 'Save' : 'Add'} />}
+      footer={<Actions onRemove={onRemove} onSave={() => void save()} saving={saving || uploading} saveLabel={line ? 'Save' : 'Add'} />}
     >
+      {!fromStock ? <LinePhoto photo={photo} onChange={setPhoto} onBusy={setUploading} onError={setError} /> : null}
       {!fromStock ? (
         <PaperOutlinedField label="Item" defaultValue={line?.name ?? ''} onChangeText={setName} maxLength={200} autoFocus={!line} />
       ) : null}
@@ -126,7 +197,6 @@ export function TheirLineSheet({
   onDismiss: () => void;
   onSave: (fields: { name: string; qty: number | null; photo: CloudImage | null; reply: string }) => Promise<string | null>;
 }) {
-  const myName = useAuthStore((s) => s.profile?.full_name ?? null);
   const [name, setName] = useState('');
   const [qty, setQty] = useState('');
   const [note, setNote] = useState('');
@@ -134,37 +204,6 @@ export function TheirLineSheet({
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-
-  const pick = async (source: 'library' | 'camera') => {
-    setError('');
-    try {
-      const perm =
-        source === 'camera' ? await ImagePicker.requestCameraPermissionsAsync() : await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (perm.status !== 'granted') return setError('Permission is needed to add a photo');
-      const res =
-        source === 'camera'
-          ? await ImagePicker.launchCameraAsync({ quality: 0.8 })
-          : await ImagePicker.launchImageLibraryAsync({ mediaTypes: 'images', quality: 0.8 });
-      if (res.canceled || !res.assets?.length) return;
-      setUploading(true);
-      const up = await uploadImage(res.assets[0].uri, myName, PRODUCTION_IMAGE_PRESET);
-      if (up.success) setPhoto(up.data);
-      else setError(up.error);
-    } catch (e: any) {
-      setError(e?.message || 'Could not add the photo');
-    } finally {
-      setUploading(false);
-    }
-  };
-
-  const choosePhoto = () => {
-    if (Platform.OS === 'web') return void pick('library');
-    Alert.alert(photo ? 'Change photo' : 'Add photo', undefined, [
-      { text: 'Take a photo', onPress: () => void pick('camera') },
-      { text: 'Choose from gallery', onPress: () => void pick('library') },
-      { text: 'Cancel', style: 'cancel' },
-    ]);
-  };
 
   const save = async () => {
     setError('');
@@ -187,16 +226,7 @@ export function TheirLineSheet({
       icon="plus"
       footer={<Actions onSave={() => void save()} saving={saving || uploading} saveLabel="Add" />}
     >
-      {photo ? (
-        <Pressable onPress={choosePhoto} disabled={uploading} accessibilityRole="imagebutton" accessibilityLabel="Change photo">
-          <Image source={{ uri: photo.url }} style={styles.photo} contentFit="cover" />
-        </Pressable>
-      ) : (
-        <Pressable style={styles.addPhoto} onPress={choosePhoto} disabled={uploading} accessibilityRole="button" accessibilityLabel="Add photo">
-          {uploading ? <ActivityIndicator color={T.inkSoft} /> : <Feather name="camera" size={22} color={T.inkSoft} />}
-          <Text style={styles.addPhotoText}>{uploading ? 'Uploading…' : 'Add photo'}</Text>
-        </Pressable>
-      )}
+      <LinePhoto photo={photo} onChange={setPhoto} onBusy={setUploading} onError={setError} />
       <PaperOutlinedField label="Item" defaultValue="" onChangeText={setName} maxLength={200} style={styles.field} />
       <PaperOutlinedField
         label="Quantity (optional)"
@@ -278,5 +308,16 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   addPhotoText: { fontFamily: 'Inter_600SemiBold', fontSize: 13.5, color: T.inkSoft },
+  photoX: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
 });
 

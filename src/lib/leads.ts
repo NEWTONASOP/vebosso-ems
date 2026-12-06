@@ -199,6 +199,24 @@ export async function deleteLead(id: string): Promise<Result> {
   return { success: true, data: undefined };
 }
 
+/**
+ * Many at once (a whole banquet), 200 per request. They go to the Recycle bin
+ * together, so one Restore brings them all back. Returns how many went.
+ */
+export async function deleteLeads(ids: string[]): Promise<Result<number>> {
+  const CHUNK = 200;
+  let done = 0;
+  for (let i = 0; i < ids.length; i += CHUNK) {
+    const part = ids.slice(i, i + CHUNK);
+    const { error } = await supabase.from('leads').delete().in('id', part);
+    if (error) {
+      return { success: false, error: done ? `${done} deleted, then: ${parseSupabaseError(error)}` : parseSupabaseError(error) };
+    }
+    done += part.length;
+  }
+  return { success: true, data: done };
+}
+
 /** Many at once (import), in chunks so a big file doesn't time out. */
 export async function addLeads(rows: LeadInput[]): Promise<Result<number>> {
   const CHUNK = 200;

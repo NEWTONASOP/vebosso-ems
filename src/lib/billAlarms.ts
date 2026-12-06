@@ -1,44 +1,85 @@
 // ============================================================================
 // VEBOSSO EMS — Event alarms on owners' phones
-// Every pending client bill with a function date rings twice, like a clock
-// alarm: 2 days before and 1 day before, at 11:32 AM. The phone's alarms are
-// replaced with the current list whenever it is worked out again (app opened,
-// Bills opened), so a changed date, a completed or trashed bill moves or
-// drops its alarms. Anyone who isn't an owner has none. Android app only.
+// On the owner's phone, for pending events (client bills and packages with a
+// function date):
+//   • an ALARM on the day of the events, 11:32 AM, ringing like a clock alarm:
+//     how many there are today ("Today: 3 client events · 2 package events"),
+//     names under it — one per day;
+//   • a plain NOTIFICATION per bill, 2 days and 1 day before, 11:32 AM, with
+//     its details ("Event tomorrow · Ashima & Aditya · Wedding · Opal").
+// Both are replaced with the current list whenever it is worked out again
+// (app opened, Bills opened), so a changed date, a completed or trashed bill
+// moves or drops them. Anyone who isn't an owner has none. Alarms: Android
+// app only; notifications: the phone app.
 // ============================================================================
 
 import { addDays, format, parseISO } from 'date-fns';
+import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import * as BillAlarm from '../../modules/bill-alarm';
 import type { EventAlarm } from '../../modules/bill-alarm';
 import { Alert } from './alert';
 import { BillSummary, fetchBills } from './bills';
+import { EventReminder, replaceEventReminders } from './notifications';
 
 export const ALARM_HOUR = 11;
 export const ALARM_MINUTE = 32;
-/** Days before the event. */
+/** Days before the event, for each bill's notification. */
 const DAYS_BEFORE = [2, 1];
 
 type AlarmBill = Pick<BillSummary, 'id' | 'kind' | 'status' | 'function_date' | 'client_name' | 'event_type' | 'venue'>;
 
-/** The alarms these bills should have, from now on. */
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/** "3 client events · 2 package events" */
+export function eventCounts(list: Pick<AlarmBill, 'kind'>[]) {
+  const clients = list.filter((b) => b.kind === 'client').length;
+  const packages = list.filter((b) => b.kind === 'package').length;
+  return [clients ? plural(clients, 'client event') : '', packages ? plural(packages, 'package event') : '']
+    .filter(Boolean)
+    .join(' · ');
+}
+
+const isEvent = (b: AlarmBill) =>
+  (b.kind === 'client' || b.kind === 'package') && b.status === 'pending' && !!b.function_date;
+
+/** The alarms these bills should have, from now on: one on each event day, with today's counts. */
 export function alarmsFor(bills: AlarmBill[], now = new Date()): EventAlarm[] {
+  const byDay = new Map<string, AlarmBill[]>();
+  for (const b of bills) if (isEvent(b)) byDay.set(b.function_date!, [...(byDay.get(b.function_date!) ?? []), b]);
   const out: EventAlarm[] = [];
+  for (const [day, list] of byDay) {
+    const at = parseISO(day);
+    at.setHours(ALARM_HOUR, ALARM_MINUTE, 0, 0);
+    if (at <= now) continue;
+    // Who, at most 6 names: "Ashima & Aditya (Opal), Rahul (Wedding Planet) +2 more".
+    const names = list.slice(0, 6).map((b) => `${b.client_name || 'No name'}${b.venue ? ` (${b.venue})` : ''}`);
+    const more = list.length > 6 ? ` +${list.length - 6} more` : '';
+    out.push({
+      key: `${day}:today`,
+      at: at.getTime(),
+      title: `Today: ${eventCounts(list)}`,
+      body: `${names.join(', ')}${more}`,
+      // One event opens its bill; several open the app.
+      billId: list.length === 1 ? list[0].id : null,
+    });
+  }
+  return out;
+}
+
+/** Each bill's own notifications: 2 days and 1 day before, with its details. */
+export function remindersFor(bills: AlarmBill[], now = new Date()): EventReminder[] {
+  const out: EventReminder[] = [];
   for (const b of bills) {
-    if (b.kind !== 'client' || b.status !== 'pending' || !b.function_date) continue;
-    const event = parseISO(b.function_date);
+    if (!isEvent(b)) continue;
+    const event = parseISO(b.function_date!);
+    const what = b.kind === 'package' ? 'Package event' : 'Event';
     const details = [b.client_name, b.event_type, b.venue, format(event, 'EEE, d MMM')].filter(Boolean).join(' · ');
     for (const days of DAYS_BEFORE) {
       const at = addDays(event, -days);
       at.setHours(ALARM_HOUR, ALARM_MINUTE, 0, 0);
       if (at <= now) continue;
-      out.push({
-        key: `${b.id}:${days}`,
-        at: at.getTime(),
-        title: days === 1 ? 'Event tomorrow' : `Event in ${days} days`,
-        body: details,
-        billId: b.id,
-      });
+      out.push({ at: at.getTime(), title: days === 1 ? `${what} tomorrow` : `${what} in ${days} days`, body: details, billId: b.id });
     }
   }
   return out;
@@ -52,11 +93,12 @@ let queue: Promise<void> = Promise.resolve();
  * cleared. Pass the bills when they are already loaded, or they are fetched.
  */
 export function syncBillAlarms(role: string | undefined | null, bills?: AlarmBill[]): Promise<void> {
-  if (!BillAlarm.isAvailable()) return Promise.resolve();
+  if (Platform.OS === 'web') return Promise.resolve();
   queue = queue
     .then(async () => {
       if (role !== 'owner') {
         BillAlarm.replaceAll([]);
+        await replaceEventReminders([]);
         return;
       }
       let list = bills;
@@ -66,14 +108,16 @@ export function syncBillAlarms(role: string | undefined | null, bills?: AlarmBil
         list = res.data;
       }
       BillAlarm.replaceAll(alarmsFor(list));
+      await replaceEventReminders(remindersFor(list));
     })
     .catch(() => {});
   return queue;
 }
 
-/** Signed out: no alarms on this phone. */
+/** Signed out: no alarms or event notifications on this phone. */
 export const clearBillAlarms = () => {
   if (BillAlarm.isAvailable()) BillAlarm.replaceAll([]);
+  void replaceEventReminders([]);
 };
 
 /** What is missing for the alarms to ring properly, in plain words. */
@@ -117,7 +161,7 @@ export async function askForMissingAlarmPermissions(): Promise<void> {
   const time = `${ALARM_HOUR}:${String(ALARM_MINUTE).padStart(2, '0')} AM`;
   Alert.alert(
     'Allow event alarms',
-    `This phone rings like an alarm at ${time}, 2 days and 1 day before each pending client bill's event. ` +
+    `On the day of your events this phone rings like an alarm at ${time}, saying how many there are; each bill also gets a notification 2 days and 1 day before. ` +
       `To ring properly it needs:\n\n• ${problems.map((p) => p.text).join('\n• ')}\n\n` +
       'Tap Allow and switch it on. You can also do this later in Settings → Event alarms.',
     [

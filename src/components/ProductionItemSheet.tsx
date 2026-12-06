@@ -2,8 +2,8 @@
 // VEBOSSO EMS — Add / edit one Production item
 // One photo and one video (each from the camera or the gallery; the file
 // picker on the web), a name, how many are in stock and how they are counted
-// (pieces, kg or packets), a voice note, and the category it is in — change
-// that to move the item. Photo and video go to Cloudinary as soon
+// (pieces, kg or packets) and a voice note. "Move to…" sends it to another
+// category or folder: pick where, and it moves. Photo and video go to Cloudinary as soon
 // as they are picked; Save writes the item.
 // ============================================================================
 
@@ -16,7 +16,7 @@ import { Text } from 'react-native-paper';
 import { AppTheme as T } from '../constants/theme';
 import { Alert } from '../lib/alert';
 import { PRODUCTION_IMAGE_PRESET, uploadBillVideo, uploadImage, videoLength, videoThumb } from '../lib/cloudinary';
-import { addProductionItem, deleteProductionItem, UNIT_SHORT, UNITS, updateProductionItem } from '../lib/production';
+import { addProductionItem, categoryPath, categoryTree, deleteProductionItem, UNIT_SHORT, UNITS, updateProductionItem } from '../lib/production';
 import { NO_VOICE_CHANGE, saveVoiceDraft, VoiceDraft } from '../lib/voice';
 import { useAuthStore } from '../store/authStore';
 import { BillVideo, CloudImage, ProductionCategory, ProductionItem, StockUnit } from '../types/database';
@@ -52,18 +52,19 @@ export function ProductionItemSheet({
   const [stock, setStock] = useState(item ? String(item.stock) : '');
   const [photo, setPhoto] = useState<CloudImage | null>(item?.photo ?? null);
   const [video, setVideo] = useState<BillVideo | null>(item?.video ?? null);
-  const [category, setCategory] = useState(item?.category_id ?? categoryId);
+  const category = item?.category_id ?? categoryId;
   const [unit, setUnit] = useState<StockUnit>(item?.unit ?? 'pcs');
   const [unitOpen, setUnitOpen] = useState(false);
   // Voice note: recorded here, uploaded on Save.
   const [voice, setVoice] = useState<VoiceDraft>(NO_VOICE_CHANGE);
-  const [choosingCategory, setChoosingCategory] = useState(false);
+  // Showing the "Move to…" list instead of the form.
+  const [moving, setMoving] = useState(false);
   const [busy, setBusy] = useState<{ kind: Kind; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [viewing, setViewing] = useState<Kind | null>(null);
 
-  const categoryName = categories.find((c) => c.id === category)?.name ?? '';
+  const categoryName = categoryPath(categories, category);
 
   const pick = async (kind: Kind, source: 'library' | 'camera') => {
     setError('');
@@ -118,7 +119,7 @@ export function ProductionItemSheet({
       { text: 'Remove', style: 'destructive', onPress: () => (kind === 'photo' ? setPhoto(null) : setVideo(null)) },
     ]);
 
-  const save = async () => {
+  const save = async (to: string = category) => {
     setError('');
     if (!name.trim()) return setError('Enter a name');
     const count = stock.trim() === '' ? 0 : Number(stock.trim());
@@ -130,7 +131,7 @@ export function ProductionItemSheet({
       return setError(`The voice note didn't upload: ${v.error}`);
     }
     const input = {
-      category_id: category,
+      category_id: to,
       name,
       stock: count,
       photo,
@@ -211,6 +212,46 @@ export function ProductionItemSheet({
     );
   };
 
+  if (moving && item) {
+    return (
+      <SheetFrame
+        visible
+        onDismiss={onDismiss}
+        onBack={() => setMoving(false)}
+        title={`Move ${item.name} to…`}
+        subtitle="Pick a category or folder"
+        icon="corner-up-right"
+        footer={
+          <Pressable style={[styles.btn, styles.cancelBtn]} onPress={() => setMoving(false)} disabled={saving}>
+            <Text style={[styles.btnText, { color: T.ink }]}>Cancel</Text>
+          </Pressable>
+        }
+      >
+        {saving ? <ActivityIndicator color={T.charcoal} style={{ marginVertical: 16 }} /> : null}
+        {categoryTree(categories).map(({ category: c, depth }) => {
+          const here = c.id === category;
+          return (
+            <Pressable
+              key={c.id}
+              onPress={() => void save(c.id)}
+              disabled={here || saving}
+              style={({ pressed }) => [styles.moveRow, { paddingLeft: 12 + depth * 18 }, pressed && { backgroundColor: T.soft }]}
+              accessibilityRole="button"
+              accessibilityLabel={`Move to ${categoryPath(categories, c.id)}`}
+            >
+              <Feather name={depth ? 'folder' : 'package'} size={16} color={here ? T.mute : T.inkSoft} />
+              <Text style={[styles.moveName, here && { color: T.mute }]} numberOfLines={1}>
+                {c.name}
+              </Text>
+              {here ? <Text style={styles.moveHere}>Here now</Text> : <Feather name="chevron-right" size={16} color={T.mute} />}
+            </Pressable>
+          );
+        })}
+        {error ? <Text style={styles.error}>{error}</Text> : null}
+      </SheetFrame>
+    );
+  }
+
   return (
     <SheetFrame
       visible
@@ -285,39 +326,12 @@ export function ProductionItemSheet({
         <VoiceNoteField savedPath={item?.voice_path} savedMs={item?.voice_ms} draft={voice} onDraft={setVoice} />
       </View>
 
-      {/* Category: change it to move the item. */}
-      <Pressable
-        onPress={() => setChoosingCategory((o) => !o)}
-        style={styles.categoryRow}
-        accessibilityRole="button"
-        accessibilityState={{ expanded: choosingCategory }}
-      >
-        <Text style={styles.categoryLabel}>Category</Text>
-        <Text style={styles.categoryValue} numberOfLines={1}>
-          {categoryName}
-        </Text>
-        <Feather name={choosingCategory ? 'chevron-up' : 'chevron-down'} size={16} color={T.mute} />
-      </Pressable>
-      {choosingCategory ? (
-        <View style={styles.categoryList}>
-          {categories.map((c) => (
-            <Pressable
-              key={c.id}
-              onPress={() => {
-                setCategory(c.id);
-                setChoosingCategory(false);
-              }}
-              style={[styles.categoryOption, c.id === category && styles.categoryOn]}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: c.id === category }}
-            >
-              <Text style={styles.categoryOptionText}>{c.name}</Text>
-              {c.id === category ? <Feather name="check" size={15} color={T.ink} /> : null}
-            </Pressable>
-          ))}
-        </View>
+      {item ? (
+        <Pressable onPress={() => setMoving(true)} style={styles.moveBtn} accessibilityRole="button">
+          <Feather name="corner-up-right" size={15} color={T.ink} />
+          <Text style={styles.moveBtnText}>Move to…</Text>
+        </Pressable>
       ) : null}
-      {item && category !== item.category_id ? <Text style={styles.moveNote}>Saving moves it to {categoryName}.</Text> : null}
 
       {error ? <Text style={styles.error}>{error}</Text> : null}
       <ImageViewerModal uri={viewing === 'photo' && photo ? photo.url : null} title={name} onDismiss={() => setViewing(null)} />
@@ -377,28 +391,26 @@ const styles = StyleSheet.create({
   unitOn: { backgroundColor: T.card },
   unitText: { fontFamily: 'Inter_600SemiBold', fontSize: 14, color: T.ink },
   voice: { marginTop: 12 },
-  categoryRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    marginTop: 10,
-    height: 50,
-    paddingHorizontal: 14,
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: T.soft2,
-  },
-  categoryLabel: { fontFamily: 'Inter_400Regular', fontSize: 13, color: T.mute },
-  categoryValue: { flex: 1, fontFamily: 'Inter_600SemiBold', fontSize: 15, color: T.ink },
-  categoryList: { marginTop: 6, borderRadius: 14, backgroundColor: T.soft, padding: 4 },
-  categoryOption: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 10, paddingHorizontal: 12, borderRadius: 10 },
-  categoryOn: { backgroundColor: T.card },
-  categoryOptionText: { fontFamily: 'Inter_500Medium', fontSize: 14.5, color: T.ink },
-  moveNote: { fontFamily: 'Inter_500Medium', fontSize: 12.5, color: T.blue, marginTop: 6 },
   error: { fontFamily: 'Inter_500Medium', fontSize: 13, color: T.coral, marginTop: 8 },
   actions: { flexDirection: 'row', gap: 8 },
   btn: { flex: 1, height: 46, borderRadius: 999, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 },
   deleteBtn: { backgroundColor: T.coralSoft },
   saveBtn: { backgroundColor: T.charcoal },
+  cancelBtn: { backgroundColor: T.soft },
+  moveBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    alignSelf: 'flex-start',
+    height: 36,
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    backgroundColor: T.soft,
+    marginTop: 12,
+  },
+  moveBtnText: { fontFamily: 'Inter_600SemiBold', fontSize: 13, color: T.ink },
+  moveRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12, paddingRight: 12, borderRadius: 12 },
+  moveName: { flex: 1, fontFamily: 'Inter_600SemiBold', fontSize: 14.5, color: T.ink },
+  moveHere: { fontFamily: 'Inter_500Medium', fontSize: 12, color: T.mute },
   btnText: { fontFamily: 'Inter_600SemiBold', fontSize: 15 },
 });

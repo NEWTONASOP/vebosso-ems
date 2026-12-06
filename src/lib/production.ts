@@ -16,8 +16,55 @@ const fail = (error: unknown): { success: false; error: string } => ({
   error: parseSupabaseError(error),
 });
 
-/** Two categories can't share a name (any case); say so plainly. */
+/** Two categories in the same folder can't share a name (any case); say so plainly. */
 const nameTaken = (error: { code?: string } | null) => error?.code === '23505';
+
+// ---------------------------------------------------------------------------
+// Folders (087): a category can sit inside another.
+
+/** The folders directly inside `parentId` (null = the top level), by name. */
+export const childrenOf = (all: ProductionCategory[], parentId: string | null) =>
+  all.filter((c) => (c.parent_id ?? null) === parentId).sort((a, b) => a.name.localeCompare(b.name));
+
+/** `id` and every folder inside it, however deep. */
+export function withDescendants(all: ProductionCategory[], id: string): Set<string> {
+  const out = new Set([id]);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const c of all) {
+      if (c.parent_id && out.has(c.parent_id) && !out.has(c.id)) {
+        out.add(c.id);
+        grew = true;
+      }
+    }
+  }
+  return out;
+}
+
+/** "Flower › Roses › Red" */
+export function categoryPath(all: ProductionCategory[], id: string | null | undefined): string {
+  const names: string[] = [];
+  let cur = all.find((c) => c.id === id);
+  for (let i = 0; cur && i < 20; i++) {
+    names.unshift(cur.name);
+    cur = all.find((c) => c.id === cur!.parent_id);
+  }
+  return names.join(' › ');
+}
+
+/** Every category as an indented list (top level first, each folder's contents under it). */
+export function categoryTree(all: ProductionCategory[]): { category: ProductionCategory; depth: number }[] {
+  const out: { category: ProductionCategory; depth: number }[] = [];
+  const walk = (parentId: string | null, depth: number) => {
+    for (const c of childrenOf(all, parentId)) {
+      out.push({ category: c, depth });
+      if (depth < 20) walk(c.id, depth + 1);
+    }
+  };
+  walk(null, 0);
+  return out;
+}
 
 export async function fetchProductionCategories(): Promise<Result<ProductionCategory[]>> {
   const { data, error } = await supabase.from('production_categories').select('*').order('name');
@@ -25,11 +72,16 @@ export async function fetchProductionCategories(): Promise<Result<ProductionCate
   return { success: true, data: (data || []) as ProductionCategory[] };
 }
 
-export async function addProductionCategory(name: string): Promise<Result<ProductionCategory>> {
+/** A new category; with `parentId`, a folder inside that one. */
+export async function addProductionCategory(name: string, parentId: string | null = null): Promise<Result<ProductionCategory>> {
   const clean = name.trim().slice(0, 80);
   if (!clean) return { success: false, error: 'Enter a name' };
-  const { data, error } = await supabase.from('production_categories').insert({ name: clean }).select().single();
-  if (nameTaken(error)) return { success: false, error: `There is already a category called ${clean}` };
+  const { data, error } = await supabase
+    .from('production_categories')
+    .insert({ name: clean, ...(parentId ? { parent_id: parentId } : {}) })
+    .select()
+    .single();
+  if (nameTaken(error)) return { success: false, error: `There is already one called ${clean} here` };
   if (error) return fail(error);
   return { success: true, data: data as ProductionCategory };
 }
@@ -38,15 +90,15 @@ export async function renameProductionCategory(id: string, name: string): Promis
   const clean = name.trim().slice(0, 80);
   if (!clean) return { success: false, error: 'Enter a name' };
   const { data, error } = await supabase.from('production_categories').update({ name: clean }).eq('id', id).select().single();
-  if (nameTaken(error)) return { success: false, error: `There is already a category called ${clean}` };
+  if (nameTaken(error)) return { success: false, error: `There is already one called ${clean} here` };
   if (error) return fail(error);
   return { success: true, data: data as ProductionCategory };
 }
 
-/** Only an empty category can go (the database refuses otherwise). */
+/** Only an empty category (no items, no folders) can go; the database refuses otherwise. */
 export async function deleteProductionCategory(id: string): Promise<Result> {
   const { error } = await supabase.from('production_categories').delete().eq('id', id);
-  if (error?.code === '23503') return { success: false, error: 'Remove the items in it first' };
+  if (error?.code === '23503') return { success: false, error: 'Remove the folders and items in it first' };
   if (error) return fail(error);
   return { success: true, data: undefined };
 }

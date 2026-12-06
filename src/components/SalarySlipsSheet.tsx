@@ -17,6 +17,7 @@ import { Alert } from '../lib/alert';
 import { fetchMonthlySalary } from '../lib/employeeRecords';
 import {
   attendanceFromEms,
+  fetchWeeklyOff,
   BASIS_LABEL,
   computeSlip,
   DayBasis,
@@ -201,8 +202,6 @@ function SlipEditor({
   const [days, setDays] = useState({
     present_days: String(start.slip?.present_days ?? ''),
     off_days: String(start.slip?.off_days ?? ''),
-    leave_days: String(start.slip?.leave_days ?? ''),
-    paid_leave_days: String(start.slip?.paid_leave_days ?? '0'),
     absent_days: String(start.slip?.absent_days ?? ''),
   });
   const toText = (lines: SlipLine[]) => lines.map((l) => ({ label: l.label, amount: String(l.amount) }));
@@ -210,6 +209,7 @@ function SlipEditor({
   const [deductions, setDeductions] = useState(toText(start.slip?.deductions ?? []));
   const [note, setNote] = useState(start.slip?.note ?? '');
   const [loadingEms, setLoadingEms] = useState(false);
+  const [offNote, setOffNote] = useState('');
   const [busy, setBusy] = useState<'save' | 'issue' | 'pdf' | 'wa' | null>(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -220,15 +220,19 @@ function SlipEditor({
   const fillFromEms = useCallback(async () => {
     setLoadingEms(true);
     const { start: from, end } = monthRange(month);
-    const [logs, leaves] = await Promise.all([fetchWorkHistory(userId, from, end), fetchLeaveInRange(userId, from, end)]);
+    const [logs, leaves, off] = await Promise.all([
+      fetchWorkHistory(userId, from, end),
+      fetchLeaveInRange(userId, from, end),
+      fetchWeeklyOff(userId),
+    ]);
     setLoadingEms(false);
     if (!logs.success) return setError(logs.error || 'Could not read attendance');
-    const a = attendanceFromEms(month, logs.data, leaves.success ? leaves.data : []);
+    const a = attendanceFromEms(month, logs.data, leaves.success ? leaves.data : [], off.days);
+    setOffNote(off.fromDetails ? `Weekly off: ${off.days.join(', ')}` : 'No weekly off in their employee details — Sundays counted');
     setDays((d) => ({
       ...d,
       present_days: String(a.present_days),
       off_days: String(a.off_days),
-      leave_days: String(a.leave_days),
       absent_days: String(a.absent_days),
     }));
     setDirty(true);
@@ -249,8 +253,6 @@ function SlipEditor({
       day_basis: basis,
       present_days: int(days.present_days),
       off_days: int(days.off_days),
-      leave_days: int(days.leave_days),
-      paid_leave_days: int(days.paid_leave_days),
       absent_days: int(days.absent_days),
       additions: additions.map((l) => ({ label: l.label, amount: money(l.amount) })),
       deductions: deductions.map((l) => ({ label: l.label, amount: money(l.amount) })),
@@ -406,6 +408,7 @@ function SlipEditor({
     <SheetFrame
       visible
       onDismiss={onDismiss}
+      onBack={onBack}
       title={`${format(month, 'MMMM yyyy')} slip`}
       subtitle={`${userName}${slip ? ` · ${slip.number}${issued ? ' · issued' : ' · draft'}` : ''}`}
       icon="file-text"
@@ -486,7 +489,7 @@ function SlipEditor({
           {(['month', '26', '30'] as DayBasis[]).map((b) => (
             <Pressable key={b} onPress={() => edit(setBasis)(b)} style={[styles.basisBtn, basis === b && styles.basisOn]}>
               <Text style={[styles.basisText, basis === b && styles.basisTextOn]}>
-                {b === 'month' ? `${getDaysInMonth(month)} days` : BASIS_LABEL[b]}
+                {b === 'month' ? `Month (${getDaysInMonth(month)})` : BASIS_LABEL[b]}
               </Text>
             </Pressable>
           ))}
@@ -503,12 +506,11 @@ function SlipEditor({
         </View>
         <View style={styles.dayGrid}>
           {dayBox('present_days', 'Present')}
-          {dayBox('off_days', 'Sundays/off')}
+          {dayBox('off_days', 'Weekly off')}
           {dayBox('absent_days', 'Absent')}
-          {dayBox('leave_days', 'Approved leaves')}
-          {dayBox('paid_leave_days', 'Paid leaves allowed')}
         </View>
-        <Text style={styles.hint}>Change any number EMS got wrong, e.g. worked but didn't check in → fewer absent.</Text>
+        {offNote ? <Text style={styles.hint}>{offNote}</Text> : null}
+        <Text style={styles.hint}>Approved leave counts as absent (unpaid). Change any number EMS got wrong, e.g. worked but didn't check in → fewer absent.</Text>
       </View>
 
       {lines('Additions', additions, setAdditions, 'Incentive, overtime…')}
@@ -523,7 +525,7 @@ function SlipEditor({
       <View style={styles.sumCard}>
         <SumRow label={`Per day (${inr(input.monthly_salary)} ÷ ${c.basisDays})`} value={inr(c.perDay)} />
         <SumRow
-          label={`Unpaid days (absent${input.leave_days > input.paid_leave_days ? ` + ${input.leave_days - input.paid_leave_days} leave over the allowed` : ''})`}
+          label="Unpaid days (absent)"
           value={String(c.unpaidDays)}
         />
         <SumRow label={`Paid days (${c.basisDays} − ${c.unpaidDays})`} value={String(c.paidDays)} />
