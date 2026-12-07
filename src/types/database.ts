@@ -96,6 +96,29 @@ export interface LocationPing {
   created_at: string;
 }
 
+/** A camera photo with where the phone was, as proof of a visit (088). */
+export interface VisitPhoto {
+  id: string;
+  user_id: string;
+  /** India date of taken_at. */
+  date: string;
+  /** Server time the photo was saved. */
+  taken_at: string;
+  /** The phone's clock at the photo, to spot a changed phone time. */
+  captured_at: string | null;
+  latitude: number;
+  longitude: number;
+  accuracy: number | null;
+  /** Android reported a fake-GPS app. */
+  mocked: boolean;
+  address: string | null;
+  photo: CloudImage;
+  /** The meeting remark; locked 2 hours after the photo. */
+  remark: string | null;
+  remark_at: string | null;
+  created_at: string;
+}
+
 /** Newest fix per member, maintained by trigger from location_pings. */
 export interface MemberLocation {
   user_id: string;

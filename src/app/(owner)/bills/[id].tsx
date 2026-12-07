@@ -1,7 +1,7 @@
 // ============================================================================
 // VEBOSSO EMS — Bill (view + editor)
 // A saved bill opens as the bill itself, with Edit, Share, WhatsApp, Mark
-// completed, move an estimate to a client bill, trash / restore. New bills and
+// printed, move an estimate to a client bill, trash / restore. New bills and
 // drafts open in the editor and save themselves as you type; a saved bill
 // changes only when you tap Save (photos included), and leaving with unsaved
 // changes asks first. Used by the owner and by anyone given Bills.
@@ -69,7 +69,7 @@ import { useMyAccess } from '../../../lib/accessRules';
 import { sendPushNotificationToRole } from '../../../lib/notifications';
 import { useAuthStore } from '../../../store/authStore';
 import { useTabBarStore } from '../../../store/tabBarStore';
-import { Bill, BillBrand, BillFields, BillKind, BillPdf, BillSettings, BillStatus, BillVideo } from '../../../types/database';
+import { Bill, BillBrand, BillFields, BillKind, BillPdf, BillSettings, BillVideo } from '../../../types/database';
 import { BRANDS, brandOf } from '../../../lib/billBrands';
 
 registerTranslation('en-GB', enGB);
@@ -712,18 +712,6 @@ export default function BillEditorScreen() {
     );
   };
 
-  const changeStatus = (s: BillStatus) =>
-    bill &&
-    act(
-      'status',
-      async () => {
-        const res = await setBillStatus(bill.id, s);
-        if (!res.success) throw new Error(res.error);
-        setBill(res.data);
-      },
-      `Marked ${STATUS_LABEL[s].toLowerCase()}`
-    );
-
   /** Printed mark (079): mark printed, or take the mark off. */
   const togglePrinted = () => {
     if (!bill) return;
@@ -739,16 +727,10 @@ export default function BillEditorScreen() {
     );
   };
 
-  const markCompleted = () =>
-    Alert.alert('Mark as completed?', 'The bill moves to Completed.', [
+  const unmarkPrinted = () =>
+    Alert.alert('Mark not printed?', bill?.printed_by_name ? `Marked printed by ${bill.printed_by_name}.` : undefined, [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Mark completed', onPress: () => void changeStatus('completed') },
-    ]);
-
-  const reopen = () =>
-    Alert.alert('Not completed?', 'The bill goes back to Pending.', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Back to pending', onPress: () => void changeStatus('pending') },
+      { text: 'Not printed', onPress: togglePrinted },
     ]);
 
   const convert = () => {
@@ -901,48 +883,30 @@ export default function BillEditorScreen() {
                   </ScrollView>
                 </View>
               ) : null}
-              {(() => {
-                const mark = printState(bill);
-                if (!mark) return null;
-                const done = mark === 'printed';
-                const text = done
-                  ? `Printed${bill.printed_at ? ` ${format(new Date(bill.printed_at), 'd MMM')}` : ''}${bill.printed_by_name ? ` by ${bill.printed_by_name}` : ''}`
-                  : mark === 'changed'
-                    ? `Changed after printing${bill.last_printed_at ? ` on ${format(new Date(bill.last_printed_at), 'd MMM')}` : ''} · print again`
-                    : 'Not printed yet';
-                return (
-                  <View style={[styles.printStrip, done && styles.printStripDone]}>
-                    <Feather name="printer" size={16} color={done ? T.green : T.amber} />
-                    <Text style={[styles.printText, { color: done ? T.green : T.amber }]} numberOfLines={2}>
-                      {text}
-                    </Text>
-                    {canEditBill ? (
-                      <Pressable
-                        style={styles.printBtn}
-                        onPress={togglePrinted}
-                        disabled={busy === 'print'}
-                        accessibilityRole="button"
-                      >
-                        {busy === 'print' ? (
-                          <ActivityIndicator size="small" color={T.ink} />
-                        ) : (
-                          <Text style={styles.printBtnText}>{done ? 'Undo' : 'Mark printed'}</Text>
-                        )}
-                      </Pressable>
-                    ) : null}
-                  </View>
-                );
-              })()}
               <View style={styles.actionsRow}>
                 <ActionBtn icon="share-2" label="Share PDF" busy={busy === 'share'} onPress={share} />
                 <ActionBtn icon="message-circle" label="WhatsApp" busy={busy === 'wa'} onPress={whatsapp} tint={T.green} />
                 {!canEditBill ? null : form.kind === 'estimate' ? (
                   <ActionBtn icon="arrow-right-circle" label="To client bill" busy={busy === 'convert'} onPress={convert} tint={T.violet} />
-                ) : status === 'completed' ? (
-                  <ActionBtn icon="check-circle" label="Completed" busy={busy === 'status'} onPress={reopen} tint={T.green} />
-                ) : (
-                  <ActionBtn icon="check" label="Mark completed" busy={busy === 'status'} onPress={markCompleted} tint={T.green} />
-                )}
+                ) : printState(bill) === 'printed' ? (
+                  <ActionBtn
+                    icon="printer"
+                    label={`Printed${bill.printed_at ? ` ${format(new Date(bill.printed_at), 'd MMM')}` : ''}`}
+                    busy={busy === 'print'}
+                    onPress={unmarkPrinted}
+                    tint={T.green}
+                  />
+                ) : printState(bill) ? (
+                  // Bills complete themselves the day after the event (086), so
+                  // this slot is for the printed mark. Packages aren't printed.
+                  <ActionBtn
+                    icon="printer"
+                    label={printState(bill) === 'changed' ? 'Print again' : 'Mark printed'}
+                    busy={busy === 'print'}
+                    onPress={togglePrinted}
+                    tint={T.amber}
+                  />
+                ) : null}
               </View>
               {canEditBill ? (
                 <Pressable style={styles.editBtn} onPress={() => setViewing(false)} accessibilityRole="button">
@@ -1550,22 +1514,6 @@ const styles = StyleSheet.create({
   },
   editText: { fontFamily: 'Inter_600SemiBold', fontSize: 15, color: T.white },
   actionsRow: { flexDirection: 'row', gap: 8 },
-  // Printed mark (079).
-  printStrip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingVertical: 8,
-    paddingLeft: 12,
-    paddingRight: 8,
-    borderRadius: 14,
-    backgroundColor: '#FFF4DE',
-    marginBottom: 8,
-  },
-  printStripDone: { backgroundColor: T.greenSoft },
-  printText: { flex: 1, fontFamily: 'Inter_600SemiBold', fontSize: 13 },
-  printBtn: { height: 32, paddingHorizontal: 12, borderRadius: 999, backgroundColor: T.card, alignItems: 'center', justifyContent: 'center' },
-  printBtnText: { fontFamily: 'Inter_600SemiBold', fontSize: 12.5, color: T.ink },
   actionBtn: {
     flex: 1,
     height: 64,

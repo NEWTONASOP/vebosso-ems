@@ -25,6 +25,8 @@ export interface MapMarker {
   kind?: 'stop' | 'live' | 'start' | 'end';
   /** Accuracy radius in metres — drawn as a light circle around the live marker. */
   accuracyM?: number;
+  /** Set: a tap calls onMarkerPress(id) instead of opening a popup (visit photos). */
+  id?: string;
 }
 
 export interface MapGap {
@@ -179,7 +181,9 @@ function buildHtml(pathColor: string): string {
     (data.markers || []).forEach(function (m) {
       if (m.kind === 'start' || m.kind === 'end') return;
       var marker = L.marker([m.lat, m.lng], { icon: stopPin(m), zIndexOffset: 200 }).addTo(layer);
-      if (m.title) marker.bindPopup(m.title);
+      if (m.id) {
+        marker.on('click', function () { window.parent.postMessage(JSON.stringify({ tap: m.id }), '*'); });
+      } else if (m.title) marker.bindPopup(m.title);
       if (m.kind === 'live' && m.accuracyM && m.accuracyM > 0 && m.accuracyM < 300) {
         L.circle([m.lat, m.lng], { radius: m.accuracyM, color: '#22C55E', fillColor: '#22C55E', fillOpacity: 0.08, weight: 1, opacity: 0.35 }).addTo(layer);
       }
@@ -232,6 +236,8 @@ interface LocationMapProps {
   height?: number;
   pathColor?: string;
   emptyLabel?: string;
+  /** A marker with an id was tapped. */
+  onMarkerPress?: (id: string) => void;
 }
 
 // ─── Component ────────────────────────────────────────────────────────────────
@@ -243,6 +249,7 @@ export function LocationMap({
   height = 280,
   pathColor = T.blue,
   emptyLabel = 'No location recorded',
+  onMarkerPress,
 }: LocationMapProps) {
   // @ts-ignore — HTMLIFrameElement is only available in web context; native
   // Metro never loads this file so there is no type mismatch at runtime.
@@ -260,6 +267,23 @@ export function LocationMap({
   const firstPoint = segments.find((s) => s.length > 0)?.[0];
   const firstKey   = firstPoint ? `${firstPoint.lat},${firstPoint.lng}` : 'empty';
   const lastFirstKey = useRef(firstKey);
+
+  // Taps on markers with an id come back from the iframe.
+  const pressRef = useRef(onMarkerPress);
+  pressRef.current = onMarkerPress;
+  useEffect(() => {
+    const onMsg = (e: MessageEvent) => {
+      if (e.source !== (iframeRef.current as HTMLIFrameElement | null)?.contentWindow) return;
+      try {
+        const msg = JSON.parse(e.data);
+        if (typeof msg?.tap === 'string') pressRef.current?.(msg.tap);
+      } catch {
+        // Not ours.
+      }
+    };
+    window.addEventListener('message', onMsg);
+    return () => window.removeEventListener('message', onMsg);
+  }, []);
 
   // Push data into the iframe via postMessage whenever the payload changes.
   useEffect(() => {

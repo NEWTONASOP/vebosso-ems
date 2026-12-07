@@ -23,6 +23,8 @@ export interface MapMarker {
   kind?: 'stop' | 'live' | 'start' | 'end';
   /** Accuracy radius in metres — drawn as a light circle around the live marker. */
   accuracyM?: number;
+  /** Set: a tap calls onMarkerPress(id) instead of opening a popup (visit photos). */
+  id?: string;
 }
 
 export interface MapGap {
@@ -51,6 +53,8 @@ interface LocationMapProps {
   pathColor?: string;
   /** Shown instead of the map when there is nothing to draw. */
   emptyLabel?: string;
+  /** A marker with an id was tapped. */
+  onMarkerPress?: (id: string) => void;
 }
 
 // Standard OpenStreetMap tiles: free, no API key. (CARTO's basemaps now
@@ -212,7 +216,11 @@ function buildHtml(pathColor: string): string {
     (data.markers || []).forEach(function (m) {
       if (m.kind === 'start' || m.kind === 'end') return; // handled below
       var marker = L.marker([m.lat, m.lng], { icon: stopPin(m), zIndexOffset: 200 }).addTo(layer);
-      if (m.title) marker.bindPopup(m.title);
+      if (m.id) {
+        marker.on('click', function () {
+          window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify({ tap: m.id }));
+        });
+      } else if (m.title) marker.bindPopup(m.title);
       // Accuracy ring around the live marker
       if (m.kind === 'live' && m.accuracyM && m.accuracyM > 0 && m.accuracyM < 300) {
         L.circle([m.lat, m.lng], {
@@ -276,6 +284,7 @@ export function LocationMap({
   height = 280,
   pathColor = T.blue,
   emptyLabel = 'No location recorded',
+  onMarkerPress,
 }: LocationMapProps) {
   const webRef = useRef<WebView>(null);
   const html = useMemo(() => buildHtml(pathColor), [pathColor]);
@@ -339,6 +348,14 @@ export function LocationMap({
         style={styles.web}
         injectedJavaScript={render}
         onLoadEnd={() => webRef.current?.injectJavaScript(render)}
+        onMessage={(e) => {
+          try {
+            const msg = JSON.parse(e.nativeEvent.data);
+            if (typeof msg?.tap === 'string') onMarkerPress?.(msg.tap);
+          } catch {
+            // Not ours.
+          }
+        }}
         javaScriptEnabled
         domStorageEnabled
         scrollEnabled={false}

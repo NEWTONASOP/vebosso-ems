@@ -16,6 +16,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 import { LocationMap, MapGap, MapMarker } from './LocationMap';
+import { ImageViewerModal } from './ImageViewerModal';
+import { visitPhotoMarkers, VisitPhotoList } from './VisitPhotos';
 import { AppTheme as T, appShadow } from '../constants/theme';
 import {
   buildDayTrail,
@@ -27,10 +29,11 @@ import {
 } from '../lib/locationTrail';
 import { isAppVisible } from '../lib/appActive';
 import { reverseGeocodeStop } from '../lib/reverseGeocode';
+import { fetchVisitPhotos, stampedUrl } from '../lib/visitPhotos';
 import { supabase } from '../lib/supabase';
 import { useWorkStore } from '../store/workStore';
 import { useShallow } from 'zustand/react/shallow';
-import { LocationPing, MemberLocation } from '../types/database';
+import { LocationPing, MemberLocation, VisitPhoto } from '../types/database';
 
 /** How often the live marker is refreshed while the sheet stays open. */
 const LIVE_POLL_MS = 60_000;
@@ -75,13 +78,22 @@ export function MemberLocationSection({
   const [stopNames, setStopNames] = useState<Record<string, string>>({});
   // The list under the map is detail — closed until asked for.
   const [stayOpen, setStayOpen] = useState(false);
+  // Camera photos taken that day as proof of a visit (088).
+  const [photos, setPhotos] = useState<VisitPhoto[]>([]);
+  const [openPhoto, setOpenPhoto] = useState<VisitPhoto | null>(null);
 
   const dayKey = format(date, 'yyyy-MM-dd');
   const showLive = isToday(date);
 
+  const loadPhotos = useCallback(async () => {
+    const res = await fetchVisitPhotos(memberId, dayKey);
+    setPhotos(res.success ? res.data : []);
+  }, [memberId, dayKey]);
+
   const loadDay = useCallback(async () => {
     setIsLoading(true);
     setError(null);
+    void loadPhotos();
     const res = await fetchDayLocations(memberId, dayKey);
     if (res.success) {
       setPings(res.data);
@@ -90,7 +102,7 @@ export function MemberLocationSection({
       setPings([]);
     }
     setIsLoading(false);
-  }, [memberId, dayKey, fetchDayLocations]);
+  }, [memberId, dayKey, fetchDayLocations, loadPhotos]);
 
   // Just this person's marker (not everyone's, then picking one out).
   const loadLive = useCallback(async () => {
@@ -134,9 +146,10 @@ export function MemberLocationSection({
       void loadLive();
       // The trail grows while the day is open, so the route follows along.
       void loadNewPings();
+      void loadPhotos();
     }, LIVE_POLL_MS);
     return () => clearInterval(id);
-  }, [showLive, loadLive, loadNewPings]);
+  }, [showLive, loadLive, loadNewPings, loadPhotos]);
 
   // Clipped to the reviewed day, so another day's movements never leak in.
   const trail = useMemo(() => buildDayTrail(pings, dayKey), [pings, dayKey]);
@@ -220,8 +233,9 @@ export function MemberLocationSection({
         accuracyM: live.accuracy ?? undefined,
       });
     }
+    list.push(...visitPhotoMarkers(photos, pings));
     return list;
-  }, [trail.stops, trail.points, stopNames, showLive, live, isLiveNow, accentColor, dayKey]);
+  }, [trail.stops, trail.points, stopNames, showLive, live, isLiveNow, accentColor, dayKey, photos, pings]);
 
   const mapSegments = useMemo(
     () => trail.segments.map((segment) => segment.map((p) => ({ lat: p.lat, lng: p.lng }))),
@@ -314,6 +328,7 @@ export function MemberLocationSection({
             markers={markers}
             pathColor={accentColor}
             height={280}
+            onMarkerPress={(id) => setOpenPhoto(photos.find((p) => p.id === id) ?? null)}
             emptyLabel={
               showLive
                 ? 'Nothing recorded yet today. Tracking starts at check-in.'
@@ -357,6 +372,13 @@ export function MemberLocationSection({
               {trail.movingMinutes > 0 ? ` · ${formatDuration(trail.movingMinutes)} travelling` : ''}
             </Text>
           ) : null}
+
+          <VisitPhotoList photos={photos} pings={pings} dayKey={dayKey} onOpen={setOpenPhoto} />
+          <ImageViewerModal
+            uri={openPhoto ? stampedUrl(openPhoto) : null}
+            title={openPhoto ? `Visit photo · ${format(new Date(openPhoto.taken_at), 'h:mm a')}` : undefined}
+            onDismiss={() => setOpenPhoto(null)}
+          />
 
           {timeline.length > 0 ? (
             <View style={styles.timelineSection}>

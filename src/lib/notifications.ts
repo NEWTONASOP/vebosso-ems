@@ -389,3 +389,36 @@ export async function replaceEventReminders(list: EventReminder[]): Promise<void
     if (__DEV__) console.error('Could not set event reminders:', error);
   }
 }
+
+// ---------------------------------------------------------------------------
+// Visit photo meeting-remark reminder (taker's phone): one per photo, shortly before its
+// remark locks (2 hours after the photo, 088). Cancelled once the remark is in.
+
+const visitRemarkId = (photoId: string) => `visit-remark-${photoId}`;
+
+export async function scheduleVisitRemarkReminder(photoId: string, at: number): Promise<void> {
+  if (!expoNotifications || Platform.OS === 'web' || at <= Date.now()) return;
+  try {
+    await ensureAndroidNotificationChannels();
+    await expoNotifications.scheduleNotificationAsync({
+      identifier: visitRemarkId(photoId),
+      content: {
+        title: 'Add the meeting remark',
+        body: "Your visit photo's remark locks in 15 minutes.",
+        data: { type: 'visit_photo' },
+      },
+      trigger: { type: expoNotifications.SchedulableTriggerInputTypes.DATE, date: at, channelId: 'default' },
+    });
+  } catch (error) {
+    if (__DEV__) console.error('Could not set the remark reminder:', error);
+  }
+}
+
+export async function cancelVisitRemarkReminder(photoId: string): Promise<void> {
+  if (!expoNotifications || Platform.OS === 'web') return;
+  try {
+    await expoNotifications.cancelScheduledNotificationAsync(visitRemarkId(photoId));
+  } catch {
+    // Already fired or never set.
+  }
+}
