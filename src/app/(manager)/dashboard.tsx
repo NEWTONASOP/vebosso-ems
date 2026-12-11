@@ -3,12 +3,11 @@
 // ============================================================================
 
 import { Feather } from '@expo/vector-icons';
-import { differenceInMinutes, format } from 'date-fns';
+import { format } from 'date-fns';
 import { useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { Snackbar, Text } from 'react-native-paper';
-import Animated, { Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 import { AddMyTaskModal } from '../../components/AddMyTaskModal';
 import { AnimatedPressable } from '../../components/AnimatedPressable';
 import { ApprovalCard } from '../../components/ApprovalCard';
@@ -17,10 +16,9 @@ import { CheckInModal } from '../../components/CheckInModal';
 import { CheckOutModal } from '../../components/CheckOutModal';
 import { EmptyState } from '../../components/EmptyState';
 import { InlineError } from '../../components/InlineError';
-import { ListSkeleton, StatusCardSkeleton } from '../../components/LoadingSkeleton';
+import { ListSkeleton } from '../../components/LoadingSkeleton';
 import { MemberPickerModal } from '../../components/MemberPickerModal';
 import { MessageButtons } from '../../components/MessageButtons';
-import { SentBackNotice } from '../../components/SentBackNotice';
 import { VOICE_TASK_TITLE } from '../../components/MemberTasksSheet';
 import { uploadVoiceNote, VoiceClip } from '../../lib/voice';
 import { FeatureShortcut } from '../../components/FeatureShortcut';
@@ -32,12 +30,10 @@ import { NotificationBell } from '../../components/NotificationBell';
 import { QuickActionCard } from '../../components/QuickActionCard';
 import { ReasonSheet } from '../../components/ReasonSheet';
 import { TaskCard } from '../../components/TaskCard';
+import { WorkStatusCard } from '../../components/WorkStatusCard';
 import {
   AppTheme as T,
   AppSpace,
-  AppRadius,
-  appShadow,
-  appSoftShadow,
   screenChrome,
 } from '../../constants/theme';
 import { addMyTask } from '../../lib/selfTasks';
@@ -51,12 +47,12 @@ export default function ManagerDashboard() {
   const router = useRouter();
   const { profile } = useAuthStore(useShallow((s) => ({ profile: s.profile })));
   const {
-    pendingApprovals, isLoadingApprovals, approvalsError, todayLog, todayTasks, isLoadingToday,
+    pendingApprovals, isLoadingApprovals, approvalsError, todayLog, todayTasks, isLoadingToday, todayError,
     fetchPendingApprovals, fetchSettings, fetchTodayLog, fetchTodayTasks,
     approveCheckIn, rejectCheckIn, checkIn, updateCheckInPlan, checkOut, updateTaskStatus,
     subscribeToRealtime, unsubscribeFromRealtime,
     teamMembers, fetchTeamMembers, addTask,
-  } = useWorkStore(useShallow((s) => ({ pendingApprovals: s.pendingApprovals, isLoadingApprovals: s.isLoadingApprovals, approvalsError: s.approvalsError, todayLog: s.todayLog, todayTasks: s.todayTasks, isLoadingToday: s.isLoadingToday, fetchPendingApprovals: s.fetchPendingApprovals, fetchSettings: s.fetchSettings, fetchTodayLog: s.fetchTodayLog, fetchTodayTasks: s.fetchTodayTasks, approveCheckIn: s.approveCheckIn, rejectCheckIn: s.rejectCheckIn, checkIn: s.checkIn, updateCheckInPlan: s.updateCheckInPlan, checkOut: s.checkOut, updateTaskStatus: s.updateTaskStatus, subscribeToRealtime: s.subscribeToRealtime, unsubscribeFromRealtime: s.unsubscribeFromRealtime, teamMembers: s.teamMembers, fetchTeamMembers: s.fetchTeamMembers, addTask: s.addTask })));
+  } = useWorkStore(useShallow((s) => ({ pendingApprovals: s.pendingApprovals, isLoadingApprovals: s.isLoadingApprovals, approvalsError: s.approvalsError, todayLog: s.todayLog, todayTasks: s.todayTasks, isLoadingToday: s.isLoadingToday, todayError: s.todayError, fetchPendingApprovals: s.fetchPendingApprovals, fetchSettings: s.fetchSettings, fetchTodayLog: s.fetchTodayLog, fetchTodayTasks: s.fetchTodayTasks, approveCheckIn: s.approveCheckIn, rejectCheckIn: s.rejectCheckIn, checkIn: s.checkIn, updateCheckInPlan: s.updateCheckInPlan, checkOut: s.checkOut, updateTaskStatus: s.updateTaskStatus, subscribeToRealtime: s.subscribeToRealtime, unsubscribeFromRealtime: s.unsubscribeFromRealtime, teamMembers: s.teamMembers, fetchTeamMembers: s.fetchTeamMembers, addTask: s.addTask })));
 
   const [refreshing, setRefreshing] = React.useState(false);
   const [showCheckIn, setShowCheckIn] = useState(false);
@@ -77,7 +73,6 @@ export default function ManagerDashboard() {
     void fetchTodayTasks(profile.id);
     return null;
   };
-  const [elapsed, setElapsed] = useState('');
   const [approvingId, setApprovingId] = useState<string | null>(null);
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [memberPickerVisible, setMemberPickerVisible] = useState(false);
@@ -86,8 +81,6 @@ export default function ManagerDashboard() {
   const [isAssigningTask, setIsAssigningTask] = useState(false);
   const [assignTargetWorkLog, setAssignTargetWorkLog] = useState<any>(null);
   const [selectedMemberForApproval, setSelectedMemberForApproval] = useState<Profile | null>(null);
-
-  const pulseOpacity = useSharedValue(1);
 
   const loadData = useCallback(async () => {
     if (!profile?.id) return;
@@ -111,31 +104,6 @@ export default function ManagerDashboard() {
     
     return () => unsubscribeFromRealtime();
   }, [profile, loadData, subscribeToRealtime, unsubscribeFromRealtime]);
-
-  // Pulse animation for pending approval status
-  useEffect(() => {
-    if (todayLog?.status === 'pending_approval') {
-      pulseOpacity.value = withRepeat(withTiming(0.4, { duration: 1000, easing: Easing.inOut(Easing.ease) }), -1, true);
-    }
-  }, [todayLog?.status, pulseOpacity]);
-
-  const pulseStyle = useAnimatedStyle(() => ({ opacity: pulseOpacity.value }));
-
-  // Elapsed time counter
-  useEffect(() => {
-    if (todayLog?.status === 'working' && todayLog.check_in_time) {
-      const interval = setInterval(() => {
-        const mins = differenceInMinutes(new Date(), new Date(todayLog.check_in_time!));
-        const h = Math.floor(mins / 60);
-        const m = mins % 60;
-        setElapsed(`${h}h ${m}m`);
-      }, 60000);
-      // Set initial
-      const mins = differenceInMinutes(new Date(), new Date(todayLog.check_in_time));
-      setElapsed(`${Math.floor(mins / 60)}h ${mins % 60}m`);
-      return () => clearInterval(interval);
-    }
-  }, [todayLog]);
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -310,208 +278,6 @@ export default function ManagerDashboard() {
     }
   };
 
-  const renderPlanSection = () => {
-    const canEditPlan =
-      todayLog?.status === 'working' || todayLog?.status === 'pending_approval';
-    if (!canEditPlan || !todayLog) return null;
-
-    return (
-      <View style={styles.planSection}>
-        <View style={styles.planHeader}>
-          <Text style={styles.planLabel}>Today&apos;s plan</Text>
-          <AnimatedPressable
-            scaleTo={0.96}
-            onPress={() => setShowEditPlan(true)}
-            style={styles.planUpdateBtn}
-            accessibilityRole="button"
-            accessibilityLabel="Update today&apos;s plan"
-          >
-            <Text style={styles.planUpdateText}>Update</Text>
-          </AnimatedPressable>
-        </View>
-        {todayLog.check_in_plan ? (
-          <Text style={styles.planText}>{todayLog.check_in_plan}</Text>
-        ) : (
-          <Text style={styles.planPlaceholder}>Tap Update to describe what you are working on</Text>
-        )}
-      </View>
-    );
-  };
-
-  const renderWorkStatus = () => {
-    if (isLoadingToday) return <StatusCardSkeleton />;
-
-    const formatLogTime = (timeStr: string | null | undefined) => {
-      if (!timeStr) return '--';
-      try {
-        return format(new Date(timeStr), 'hh:mm a');
-      } catch {
-        return '--';
-      }
-    };
-
-    // Not checked in — charcoal primary CTA
-    if (!todayLog) {
-      return (
-        <View style={[styles.statusCard, styles.statusCardHero]}>
-          <View style={[styles.statusIconCircle, { backgroundColor: T.amberSoft }]}>
-            <Feather name="sun" size={28} color={T.amber} />
-          </View>
-          <Text style={styles.statusTitle}>Ready to start?</Text>
-          <Text style={styles.statusSubtitle}>
-            Check in with today&apos;s plan so your owner can approve and you can begin.
-          </Text>
-          <AnimatedPressable
-            scaleTo={0.97}
-            onPress={() => setShowCheckIn(true)}
-            style={styles.primaryCta}
-            accessibilityRole="button"
-            accessibilityLabel="Start Day"
-          >
-            <Feather name="play" size={16} color={T.white} />
-            <Text style={styles.primaryCtaText}>Start Day</Text>
-          </AnimatedPressable>
-        </View>
-      );
-    }
-
-    // Pending approval
-    if (todayLog.status === 'pending_approval') {
-      return (
-        <Animated.View style={[styles.statusCard, styles.statusCardHero, pulseStyle]}>
-          <View style={[styles.statusIconCircle, { backgroundColor: T.amberSoft }]}>
-            <Feather name="clock" size={28} color={T.amber} />
-          </View>
-          <Text style={styles.heroLabel}>Check-in request</Text>
-          <Text style={styles.heroValue}>Awaiting approval</Text>
-          <Text style={styles.statusSubtitle}>
-            Your plan is with the owner. You can still end your day if needed.
-          </Text>
-          
-          <View style={styles.cardDetailsGroup}>
-            <View style={rowStyles.rowContent}>
-              <Text style={rowStyles.label}>Check-in sent</Text>
-              <Text style={rowStyles.value}>{formatLogTime(todayLog.check_in_time)}</Text>
-            </View>
-          </View>
-
-          {renderPlanSection()}
-
-          <AnimatedPressable
-            scaleTo={0.97}
-            onPress={() => setShowCheckOut(true)}
-            style={styles.destructiveCta}
-            accessibilityRole="button"
-            accessibilityLabel="End Day"
-          >
-            <Feather name="power" size={16} color={T.white} />
-            <Text style={styles.destructiveCtaText}>End Day</Text>
-          </AnimatedPressable>
-        </Animated.View>
-      );
-    }
-
-    // Working
-    if (todayLog.status === 'working') {
-      return (
-        <View style={[styles.statusCard, styles.statusCardHero]}>
-          <View style={[styles.statusIconCircle, { backgroundColor: T.greenSoft }]}>
-            <Feather name="briefcase" size={28} color={T.green} />
-          </View>
-          <Text style={styles.heroLabel}>Elapsed today</Text>
-          <Text style={styles.heroValue}>{elapsed || '0h 0m'}</Text>
-          
-          <View style={styles.cardDetailsGroup}>
-            <View style={rowStyles.rowContent}>
-              <Text style={rowStyles.label}>Started at</Text>
-              <Text style={rowStyles.value}>{formatLogTime(todayLog.check_in_time)}</Text>
-            </View>
-            <View style={rowStyles.separator} />
-            <View style={rowStyles.rowContent}>
-              <Text style={rowStyles.label}>Your tasks done</Text>
-              <Text style={rowStyles.value}>
-                {todayTasks.filter((t) => t.status === 'done').length}/{todayTasks.length}
-              </Text>
-            </View>
-          </View>
-
-          {todayLog.check_out_time && todayLog.rejection_reason ? (
-            <SentBackNotice reason={todayLog.rejection_reason} />
-          ) : null}
-
-          {renderPlanSection()}
-
-          <AnimatedPressable
-            scaleTo={0.97}
-            onPress={() => setShowCheckOut(true)}
-            style={styles.destructiveCta}
-            accessibilityRole="button"
-            accessibilityLabel="End Day"
-          >
-            <Feather name="power" size={16} color={T.white} />
-            <Text style={styles.destructiveCtaText}>End Day</Text>
-          </AnimatedPressable>
-        </View>
-      );
-    }
-
-    // Pending checkout approval
-    if (todayLog.status === 'pending_checkout') {
-      return (
-        <View style={styles.statusCard}>
-          <View style={[styles.statusIconCircle, { backgroundColor: T.amberSoft }]}>
-            <Feather name="clock" size={28} color={T.amber} />
-          </View>
-          <Text style={styles.heroLabel}>Check-out request</Text>
-          <Text style={styles.heroValue}>Awaiting approval</Text>
-          <Text style={styles.statusSubtitle}>
-            Your day report is being reviewed by the owner.
-          </Text>
-          
-          <View style={styles.cardDetailsGroup}>
-            <View style={rowStyles.rowContent}>
-              <Text style={rowStyles.label}>Check-in</Text>
-              <Text style={rowStyles.value}>{formatLogTime(todayLog.check_in_time)}</Text>
-            </View>
-            <View style={rowStyles.separator} />
-            <View style={rowStyles.rowContent}>
-              <Text style={rowStyles.label}>Check-out sent</Text>
-              <Text style={rowStyles.value}>{formatLogTime(todayLog.check_out_time)}</Text>
-            </View>
-          </View>
-        </View>
-      );
-    }
-
-    // Done
-    if (todayLog.status === 'done') {
-      const formattedHours = todayLog.total_hours ? `${Math.floor(todayLog.total_hours)}h ${Math.round((todayLog.total_hours % 1) * 60)}m` : '--';
-      return (
-        <View style={styles.statusCard}>
-          <View style={[styles.statusIconCircle, { backgroundColor: T.greenSoft }]}>
-            <Feather name="check-circle" size={28} color={T.green} />
-          </View>
-          <Text style={styles.heroLabel}>Total hours logged</Text>
-          <Text style={styles.heroValue}>{formattedHours}</Text>
-          
-          <View style={styles.cardDetailsGroup}>
-            <View style={rowStyles.rowContent}>
-              <Text style={rowStyles.label}>Check-in</Text>
-              <Text style={rowStyles.value}>{formatLogTime(todayLog.check_in_time)}</Text>
-            </View>
-            <View style={rowStyles.separator} />
-            <View style={rowStyles.rowContent}>
-              <Text style={rowStyles.label}>Check-out</Text>
-              <Text style={rowStyles.value}>{formatLogTime(todayLog.check_out_time)}</Text>
-            </View>
-          </View>
-        </View>
-      );
-    }
-
-    return null;
-  };
-
   const today = format(new Date(), 'EEEE, d MMMM');
   const firstName = profile?.full_name?.split(' ')[0] || 'Manager';
   const hour = new Date().getHours();
@@ -539,7 +305,17 @@ export default function ManagerDashboard() {
       </View>
 
       <View style={styles.workStatusContainer}>
-        {renderWorkStatus()}
+        <WorkStatusCard
+          todayLog={todayLog}
+          todayTasks={todayTasks}
+          isLoading={isLoadingToday}
+          error={todayError}
+          onRetry={() => profile?.id && fetchTodayLog(profile.id)}
+          role="manager"
+          onStartDay={() => setShowCheckIn(true)}
+          onEditPlan={() => setShowEditPlan(true)}
+          onEndDay={() => setShowCheckOut(true)}
+        />
       </View>
 
       <View style={styles.messageRow}>
@@ -732,32 +508,6 @@ export default function ManagerDashboard() {
   );
 }
 
-const rowStyles = StyleSheet.create({
-  rowContent: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 12,
-    paddingHorizontal: 16,
-    minHeight: 46,
-  },
-  label: {
-    fontFamily: 'Inter_400Regular',
-    fontSize: 14,
-    color: T.inkSoft,
-  },
-  value: {
-    fontFamily: 'Inter_600SemiBold',
-    fontSize: 14,
-    color: T.ink,
-  },
-  separator: {
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: T.hairline,
-    marginHorizontal: 16,
-  },
-});
-
 const styles = StyleSheet.create({
   headerButtons: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   messageRow: {
@@ -841,88 +591,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: AppSpace.screen,
     marginTop: 4,
   },
-  statusCard: {
-    backgroundColor: T.card,
-    borderRadius: AppRadius.card,
-    padding: 22,
-    alignItems: 'center',
-    ...appSoftShadow,
-  },
-  statusCardHero: {
-    ...appShadow,
-  },
-  statusIconCircle: {
-    width: 56,
-    height: 56,
-    borderRadius: 18,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 14,
-  },
-  heroLabel: {
-    fontFamily: 'Inter_600SemiBold',
-    fontSize: 13,
-    color: T.mute,
-    letterSpacing: -0.1,
-    marginBottom: 4,
-  },
-  heroValue: {
-    fontFamily: 'Inter_700Bold',
-    fontSize: 28,
-    color: T.ink,
-    letterSpacing: -0.6,
-    marginBottom: 6,
-  },
-  cardDetailsGroup: {
-    width: '100%',
-    backgroundColor: T.soft,
-    borderRadius: 16,
-    marginTop: 14,
-    marginBottom: 8,
-    overflow: 'hidden',
-  },
-  statusTitle: {
-    fontSize: 20,
-    fontFamily: 'Inter_700Bold',
-    color: T.ink,
-    letterSpacing: -0.4,
-  },
-  statusSubtitle: {
-    fontSize: 14,
-    fontFamily: 'Inter_400Regular',
-    color: T.inkSoft,
-    marginTop: 6,
-    textAlign: 'center',
-    lineHeight: 20,
-    paddingHorizontal: 8,
-  },
-  primaryCta: {
-    ...screenChrome.primaryPill,
-    width: '100%',
-    height: 48,
-    marginTop: 20,
-  },
-  primaryCtaText: {
-    ...screenChrome.primaryPillText,
-    fontSize: 15,
-  },
-  destructiveCta: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: T.coral,
-    borderRadius: AppRadius.pill,
-    height: 48,
-    width: '100%',
-    marginTop: 12,
-    gap: 6,
-  },
-  destructiveCtaText: {
-    fontFamily: 'Inter_600SemiBold',
-    fontSize: 15,
-    color: T.white,
-    letterSpacing: -0.1,
-  },
   tasksSection: {
     marginTop: 4,
   },
@@ -953,48 +621,5 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: 10,
     paddingHorizontal: AppSpace.screen,
-  },
-  planSection: {
-    width: '100%',
-    marginTop: 8,
-    marginBottom: 4,
-    padding: 14,
-    backgroundColor: T.soft,
-    borderRadius: 14,
-  },
-  planHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  planLabel: {
-    fontFamily: 'Inter_600SemiBold',
-    fontSize: 13,
-    color: T.inkSoft,
-  },
-  planUpdateBtn: {
-    minHeight: 36,
-    paddingHorizontal: 10,
-    justifyContent: 'center',
-  },
-  planUpdateText: {
-    fontFamily: 'Inter_600SemiBold',
-    fontSize: 13,
-    color: T.charcoal,
-  },
-  planText: {
-    fontFamily: 'Inter_400Regular',
-    fontSize: 14,
-    color: T.ink,
-    lineHeight: 20,
-    marginTop: 6,
-  },
-  planPlaceholder: {
-    fontFamily: 'Inter_400Regular',
-    fontSize: 14,
-    color: T.mute,
-    lineHeight: 20,
-    marginTop: 6,
-    fontStyle: 'italic',
   },
 });

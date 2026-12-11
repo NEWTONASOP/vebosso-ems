@@ -49,7 +49,7 @@ export function CheckInModal({
   const lifted = useDialogLift();
   const planRef = useRef('');
   const [charCount, setCharCount] = useState(0);
-  const [photos, setPhotos] = useState<string[]>([]);
+  const [photos, setPhotos] = useState<{ uri: string; fromCamera: boolean }[]>([]);
   const [files, setFiles] = useState<WorkFile[]>([]);
   const [error, setError] = useState('');
   const isEditMode = mode === 'edit';
@@ -87,7 +87,7 @@ export function CheckInModal({
         quality: 0.7,
       });
       if (!result.canceled && result.assets?.[0]) {
-        setPhotos((prev) => [...prev, result.assets[0].uri]);
+        setPhotos((prev) => [...prev, { uri: result.assets[0].uri, fromCamera: false }]);
         setError('');
       }
     } catch {
@@ -111,7 +111,7 @@ export function CheckInModal({
         quality: 0.7,
       });
       if (!result.canceled && result.assets?.[0]) {
-        setPhotos((prev) => [...prev, result.assets[0].uri]);
+        setPhotos((prev) => [...prev, { uri: result.assets[0].uri, fromCamera: true }]);
         setError('');
       }
     } catch {
@@ -130,9 +130,17 @@ export function CheckInModal({
       setError('Please enter your plan for today');
       return;
     }
+    if (!isEditMode && !photos.some((p) => p.fromCamera)) {
+      setError('Please take at least one photo using the camera');
+      return;
+    }
 
     setError('');
-    await onSubmit(plan.trim().slice(0, 1000), isEditMode ? undefined : photos, isEditMode ? undefined : files);
+    await onSubmit(
+      plan.trim().slice(0, 1000),
+      isEditMode ? undefined : photos.map((p) => p.uri),
+      isEditMode ? undefined : files,
+    );
   }, [onSubmit, isEditMode, photos, files]);
 
   if (!visible) return null;
@@ -195,7 +203,7 @@ export function CheckInModal({
             {!isEditMode ? (
               <>
                 <Text style={styles.sectionTitle}>
-                  Attach (Optional)
+                  Attach (Camera photo required)
                 </Text>
                 <View style={styles.photoActions}>
                   <Button
@@ -243,9 +251,9 @@ export function CheckInModal({
                     style={styles.previewScroll}
                   >
                     <View style={styles.previewContainer}>
-                      {photos.map((uri, index) => (
-                        <View key={uri} style={styles.thumbnailWrapper}>
-                          <Image source={{ uri }} style={styles.thumbnail} />
+                      {photos.map((photo, index) => (
+                        <View key={`${photo.uri}-${index}`} style={styles.thumbnailWrapper}>
+                          <Image source={{ uri: photo.uri }} style={styles.thumbnail} />
                           <TouchableOpacity
                             style={styles.removeBadge}
                             onPress={() => removePhoto(index)}

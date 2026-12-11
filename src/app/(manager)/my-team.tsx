@@ -138,6 +138,8 @@ export default function ManagerMyTeamScreen() {
         member={attendanceMember}
         onDismiss={() => setAttendanceMember(null)}
         accentColor={RoleAccent.manager.color}
+        canViewWorkDocs
+        currentUserId={profile?.id}
       />
     </View>
   );

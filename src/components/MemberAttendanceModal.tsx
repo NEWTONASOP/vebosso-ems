@@ -4,8 +4,11 @@
 // making the reviewer go to the Attendance tab and pick them again.
 // ============================================================================
 
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { Feather } from '@expo/vector-icons';
+import { useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Button, Modal, Portal, Text } from 'react-native-paper';
+import { DocumentsSheet } from './DocumentsSheet';
 import { MemberAttendancePanel } from './MemberAttendancePanel';
 import { ROLE_LABELS } from '../constants/roles';
 import { AppTheme, appSoftShadow } from '../constants/theme';
@@ -17,6 +20,9 @@ interface MemberAttendanceModalProps {
   member: Profile | null;
   onDismiss: () => void;
   accentColor?: string;
+  /** Managers can open a direct report's Work documents (read-only). */
+  canViewWorkDocs?: boolean;
+  currentUserId?: string;
 }
 
 export function MemberAttendanceModal({
@@ -24,56 +30,91 @@ export function MemberAttendanceModal({
   member,
   onDismiss,
   accentColor,
+  canViewWorkDocs = false,
+  currentUserId,
 }: MemberAttendanceModalProps) {
+  const [docsOpen, setDocsOpen] = useState(false);
+  const [lastMemberId, setLastMemberId] = useState<string | null>(null);
+  const memberKey = visible && member ? member.id : null;
+  if (memberKey !== lastMemberId) {
+    setLastMemberId(memberKey);
+    if (docsOpen) setDocsOpen(false);
+  }
+
   if (!visible || !member) return null;
 
   return (
-    <Portal>
-      <Modal visible onDismiss={onDismiss} contentContainerStyle={styles.container}>
-        <View style={styles.header}>
-          <UserAvatar
-            uri={member.avatar_url}
-            size={44}
-            label={member.full_name.substring(0, 2).toUpperCase()}
-            style={styles.avatar}
-            labelStyle={styles.avatarLabel}
-          />
-          <View style={styles.headerText}>
-            <Text style={styles.name} numberOfLines={1}>
-              {member.full_name}
-            </Text>
-            <Text style={styles.meta} numberOfLines={1}>
-              {member.employee_id} · {ROLE_LABELS[member.role]}
-            </Text>
+    <>
+      <Portal>
+        <Modal visible onDismiss={onDismiss} contentContainerStyle={styles.container}>
+          <View style={styles.header}>
+            <UserAvatar
+              uri={member.avatar_url}
+              size={44}
+              label={member.full_name.substring(0, 2).toUpperCase()}
+              style={styles.avatar}
+              labelStyle={styles.avatarLabel}
+            />
+            <View style={styles.headerText}>
+              <Text style={styles.name} numberOfLines={1}>
+                {member.full_name}
+              </Text>
+              <Text style={styles.meta} numberOfLines={1}>
+                {member.employee_id} · {ROLE_LABELS[member.role]}
+              </Text>
+            </View>
+            {canViewWorkDocs && currentUserId ? (
+              <Pressable
+                style={({ pressed }) => [styles.docsBtn, pressed && { opacity: 0.85 }]}
+                onPress={() => setDocsOpen(true)}
+                accessibilityRole="button"
+                accessibilityLabel={`View ${member.full_name} work documents`}
+              >
+                <Feather name="file-text" size={14} color={AppTheme.ink} />
+                <Text style={styles.docsBtnText}>Work docs</Text>
+              </Pressable>
+            ) : null}
           </View>
-        </View>
 
-        <ScrollView
-          showsVerticalScrollIndicator={false}
-          style={styles.scroll}
-          contentContainerStyle={styles.scrollContent}
-        >
-          <MemberAttendancePanel
-            memberId={member.id}
-            memberName={member.full_name}
-            accentColor={accentColor}
-            enableDetailSheet={false}
-            showLocation
-          />
-        </ScrollView>
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            style={styles.scroll}
+            contentContainerStyle={styles.scrollContent}
+          >
+            <MemberAttendancePanel
+              memberId={member.id}
+              memberName={member.full_name}
+              accentColor={accentColor}
+              enableDetailSheet={false}
+              showLocation
+            />
+          </ScrollView>
 
-        <Button
-          mode="contained"
-          onPress={onDismiss}
-          style={styles.closeButton}
-          contentStyle={styles.closeButtonContent}
-          buttonColor={AppTheme.soft}
-          textColor={AppTheme.charcoal}
-        >
-          Close
-        </Button>
-      </Modal>
-    </Portal>
+          <Button
+            mode="contained"
+            onPress={onDismiss}
+            style={styles.closeButton}
+            contentStyle={styles.closeButtonContent}
+            buttonColor={AppTheme.soft}
+            textColor={AppTheme.charcoal}
+          >
+            Close
+          </Button>
+        </Modal>
+      </Portal>
+
+      {docsOpen && currentUserId ? (
+        <DocumentsSheet
+          visible
+          onDismiss={() => setDocsOpen(false)}
+          userId={member.id}
+          userName={member.full_name}
+          currentUserId={currentUserId}
+          canManage={false}
+          workOnlyReadOnly
+        />
+      ) : null}
+    </>
   );
 }
 
@@ -130,5 +171,19 @@ const styles = StyleSheet.create({
   },
   closeButtonContent: {
     height: 46,
+  },
+  docsBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    height: 34,
+    paddingHorizontal: 12,
+    borderRadius: 999,
+    backgroundColor: AppTheme.soft,
+  },
+  docsBtnText: {
+    fontFamily: 'Inter_600SemiBold',
+    fontSize: 12.5,
+    color: AppTheme.ink,
   },
 });

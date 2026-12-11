@@ -321,29 +321,30 @@ export const useWorkStore = create<WorkState>((set, get) => ({
     try {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return { success: false, error: 'Not authenticated' };
+      if (!photoUris || photoUris.length === 0) {
+        return { success: false, error: 'Please take a check-in photo.' };
+      }
 
       const today = format(new Date(), 'yyyy-MM-dd');
 
-      // Upload optional start-of-day photos into the same private bucket as
+      // Upload required start-of-day camera photos into the same private bucket as
       // checkout photos — paths are already user-scoped by RLS.
       const uploadedPaths: string[] = [];
-      if (photoUris && photoUris.length > 0) {
-        for (let i = 0; i < photoUris.length; i++) {
-          const uri = photoUris[i];
-          const ext = uri.split('.').pop()?.split('?')[0] || 'jpg';
-          const path = `${user.id}/checkin_${Date.now()}_${i}.${ext}`;
+      for (let i = 0; i < photoUris.length; i++) {
+        const uri = photoUris[i];
+        const ext = uri.split('.').pop()?.split('?')[0] || 'jpg';
+        const path = `${user.id}/checkin_${Date.now()}_${i}.${ext}`;
 
-          try {
-            await uploadCheckoutPhoto(path, uri, ext);
-          } catch (uploadError: any) {
-            console.error('Failed to upload check-in image:', uploadError);
-            throw new Error(
-              `Failed to upload photo ${i + 1}: ${uploadError.message || uploadError}`
-            );
-          }
-
-          uploadedPaths.push(path);
+        try {
+          await uploadCheckoutPhoto(path, uri, ext);
+        } catch (uploadError: any) {
+          console.error('Failed to upload check-in image:', uploadError);
+          throw new Error(
+            `Failed to upload photo ${i + 1}: ${uploadError.message || uploadError}`
+          );
         }
+
+        uploadedPaths.push(path);
       }
 
       // PDF / Word files go to the documents bucket now; they are listed under
@@ -986,10 +987,14 @@ export const useWorkStore = create<WorkState>((set, get) => ({
         let query = supabase
           .from('profiles')
           .select('*')
-          .eq('is_active', true)
           .neq('role', 'owner')
           .order('full_name');
-        if (managerId) query = query.eq('manager_id', managerId);
+        if (managerId) {
+          // Managers see everyone assigned to them (including deactivated members) normally.
+          query = query.eq('manager_id', managerId);
+        } else {
+          query = query.eq('is_active', true);
+        }
         return query;
       };
 

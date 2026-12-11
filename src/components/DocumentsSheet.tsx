@@ -40,20 +40,21 @@ import { DocumentCategory, DocumentFolder, DocumentStatus, EmployeeDocument } fr
 import { ImageViewerModal } from './ImageViewerModal';
 import { SheetFrame } from './SheetFrame';
 
-async function loadDocuments(userId: string) {
+async function loadDocuments(userId: string, workOnly = false) {
   const res = await fetchDocuments(userId);
   if (!res.success) return res;
+  const docs = workOnly ? res.data.filter((d) => d.category === 'work') : res.data;
   // Full files, plus the small previews of photos (missing ones are just left out).
-  const photos = res.data.filter((d) => documentKind(d.mime_type) === 'image');
+  const photos = docs.filter((d) => documentKind(d.mime_type) === 'image');
   const [urls, thumbs] = await Promise.all([
-    signDocumentUrls(res.data.map((d) => d.file_path)),
+    signDocumentUrls(docs.map((d) => d.file_path)),
     signDocumentUrls(photos.map((d) => thumbPath(d.file_path))),
   ]);
   // Folders (060) — if that update isn't installed yet there are simply none.
   const folders = await fetchFolders(userId);
   return {
     success: true as const,
-    data: { docs: res.data, urls, thumbs, folders: folders.success ? folders.data : [] },
+    data: { docs, urls, thumbs, folders: folders.success ? folders.data : [] },
   };
 }
 
@@ -116,6 +117,8 @@ interface DocumentsSheetProps {
   currentUserId: string;
   /** Owner: rename and delete as well. */
   canManage: boolean;
+  /** View-only Work documents for managers: hides Personal tab, upload, download, edits and approvals. */
+  workOnlyReadOnly?: boolean;
 }
 
 /** Memoised: screens behind it refresh often, and re-drawing it made scrolling stutter. */
@@ -127,6 +130,7 @@ export const DocumentsSheet = memo(function DocumentsSheet({
   currentUserId,
   canManage,
   inline,
+  workOnlyReadOnly = false,
 }: DocumentsSheetProps) {
   const [docs, setDocs] = useState<EmployeeDocument[]>([]);
   const [urls, setUrls] = useState<Record<string, string>>({});
@@ -159,15 +163,18 @@ export const DocumentsSheet = memo(function DocumentsSheet({
 
   const isOwnDocs = userId === currentUserId;
   // Personal documents, or work files attached at check-in / check-out.
-  const [tab, setTab] = useState<DocumentCategory>('personal');
+  const isReadOnly = workOnlyReadOnly;
+  const [tab, setTab] = useState<DocumentCategory>(isReadOnly ? 'work' : 'personal');
+  const activeTab: DocumentCategory = isReadOnly ? 'work' : tab;
   const workCount = docs.filter((d) => d.category === 'work').length;
-  // The owner, or the person themselves, can organise their work documents.
-  const canOrganise = canManage || isOwnDocs;
+  // The owner, or the person themselves, can organise their work documents (unless read-only).
+  const canOrganise = !isReadOnly && (canManage || isOwnDocs);
+  const allowManage = !isReadOnly && canManage;
   const openFolder = folderId ? folders.find((f) => f.id === folderId) ?? null : null;
   // In the Work tab: what is in the open folder, or what sits outside any folder.
   const inTab = docs.filter((d) => {
-    if ((d.category ?? 'personal') !== tab) return false;
-    if (tab !== 'work') return true;
+    if ((d.category ?? 'personal') !== activeTab) return false;
+    if (activeTab !== 'work') return true;
     return openFolder ? d.folder_id === openFolder.id : !d.folder_id || !folders.some((f) => f.id === d.folder_id);
   });
   const countIn = (id: string) => docs.filter((d) => d.category === 'work' && d.folder_id === id).length;
@@ -189,11 +196,11 @@ export const DocumentsSheet = memo(function DocumentsSheet({
     setIsLoading(false);
   }, []);
 
-  const load = useCallback(async () => apply(await loadDocuments(userId)), [apply, userId]);
+  const load = useCallback(async () => apply(await loadDocuments(userId, isReadOnly)), [apply, userId, isReadOnly]);
 
   // Photos from before previews existed: make each one's preview once, one
   // at a time, by whoever may add to these documents (owner, or the person).
-  const canAdd = canManage || isOwnDocs;
+  const canAdd = !isReadOnly && (canManage || isOwnDocs);
   useEffect(() => {
     if (!canAdd) return;
     const missing = docs.filter((d) => documentKind(d.mime_type) === 'image' && !thumbs[d.id] && urls[d.file_path]);
@@ -216,11 +223,11 @@ export const DocumentsSheet = memo(function DocumentsSheet({
   // Mounted only while open, so this loads once on open.
   useEffect(() => {
     let active = true;
-    loadDocuments(userId).then((res) => active && apply(res));
+    loadDocuments(userId, isReadOnly).then((res) => active && apply(res));
     return () => {
       active = false;
     };
-  }, [apply, userId]);
+  }, [apply, userId, isReadOnly]);
 
   const baseName = (n: string | null | undefined, fallback: string) =>
     (n ? n.replace(/\.[^.]+$/, '') : fallback).slice(0, 120) || fallback;
@@ -326,6 +333,7 @@ export const DocumentsSheet = memo(function DocumentsSheet({
   };
 
   const docMenuItems = (doc: EmployeeDocument) => {
+    if (isReadOnly) return [];
     const close = () => setMenuFor(null);
     const items: { title: string; icon: string; danger?: boolean; onPress: () => void }[] = [
       { title: 'Download', icon: 'download-outline', onPress: () => { close(); void downloadDoc(doc); } },
@@ -333,7 +341,7 @@ export const DocumentsSheet = memo(function DocumentsSheet({
     if (doc.category === 'work' && canOrganise) {
       items.push({ title: 'Move to folder', icon: 'folder-move-outline', onPress: () => { close(); setFiling(doc); } });
     }
-    if (canManage) {
+    if (allowManage) {
       items.push({ title: 'Rename', icon: 'pencil-outline', onPress: () => { close(); setRenamingId(doc.id); setRenameText(doc.name); } });
       items.push({ title: 'Delete', icon: 'trash-can-outline', danger: true, onPress: () => { close(); confirmDelete(doc); } });
     }
@@ -569,18 +577,20 @@ export const DocumentsSheet = memo(function DocumentsSheet({
       inline={inline}
       visible={visible}
       onDismiss={onDismiss}
-      title={isOwnDocs ? 'My Documents' : 'Documents'}
+      title={isOwnDocs ? 'My Documents' : isReadOnly ? 'Work Documents' : 'Documents'}
       subtitle={
         isOwnDocs
-          ? tab === 'work'
+          ? activeTab === 'work'
             ? 'Work files need no approval; only the boss can change them'
             : 'The boss approves each upload; only the boss can change them'
-          : userName
+          : isReadOnly
+            ? `${userName} · View only`
+            : userName
       }
       icon="file-text"
       iconColor={T.violet}
       iconBg={T.violetSoft}
-      footer={addSection}
+      footer={canAdd ? addSection : undefined}
     >
       {error ? <Text style={styles.error}>{error}</Text> : null}
 
@@ -590,27 +600,29 @@ export const DocumentsSheet = memo(function DocumentsSheet({
         onDismiss={() => setViewerDoc(null)}
       />
 
-      <View style={styles.tabs}>
-        {(['personal', 'work'] as const).map((t) => (
-          <Pressable
-            key={t}
-            style={[styles.tab, tab === t && styles.tabActive]}
-            onPress={() => {
-              setTab(t);
-              setFolderId(null);
-              setFiling(null);
-            }}
-            accessibilityRole="button"
-            accessibilityState={{ selected: tab === t }}
-          >
-            <Text style={[styles.tabText, tab === t && styles.tabTextActive]}>
-              {t === 'personal' ? 'Personal' : `Work${workCount ? ` · ${workCount}` : ''}`}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
+      {!isReadOnly ? (
+        <View style={styles.tabs}>
+          {(['personal', 'work'] as const).map((t) => (
+            <Pressable
+              key={t}
+              style={[styles.tab, activeTab === t && styles.tabActive]}
+              onPress={() => {
+                setTab(t);
+                setFolderId(null);
+                setFiling(null);
+              }}
+              accessibilityRole="button"
+              accessibilityState={{ selected: activeTab === t }}
+            >
+              <Text style={[styles.tabText, activeTab === t && styles.tabTextActive]}>
+                {t === 'personal' ? 'Personal' : `Work${workCount ? ` · ${workCount}` : ''}`}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
 
-      {tab === 'work' && !isLoading ? (
+      {activeTab === 'work' && !isLoading ? (
         <View style={styles.folderArea}>
           {openFolder ? (
             <Pressable style={styles.crumb} onPress={() => setFolderId(null)} accessibilityRole="button">
@@ -778,25 +790,30 @@ export const DocumentsSheet = memo(function DocumentsSheet({
         <View style={styles.empty}>
           <Feather name="folder" size={22} color={T.mute} />
           <Text style={styles.emptyText}>
-            {tab === 'work'
+            {activeTab === 'work'
               ? openFolder
-                ? 'This folder is empty — add files below'
+                ? isReadOnly
+                  ? 'This folder is empty'
+                  : 'This folder is empty — add files below'
                 : folders.length
                   ? 'No documents outside folders'
-                  : 'No work documents yet — add some below, or attach files at check-in or check-out'
+                  : isReadOnly
+                    ? 'No work documents yet'
+                    : 'No work documents yet — add some below, or attach files at check-in or check-out'
               : 'No documents yet'}
           </Text>
         </View>
       ) : (
-        (canManage
+        (allowManage
           ? [...inTab].sort((a, b) => Number(b.status === 'pending') - Number(a.status === 'pending'))
           : inTab
         ).map((doc) => {
           const url = urls[doc.file_path];
           const thumb = thumbs[doc.id];
           const chip = STATUS_CHIP[doc.status] ?? STATUS_CHIP.pending;
-          const needsReview = canManage && doc.status === 'pending';
+          const needsReview = allowManage && doc.status === 'pending';
           const kind = documentKind(doc.mime_type);
+          const menuItems = docMenuItems(doc);
           return (
             <View key={doc.id} style={[styles.docItem, needsReview && styles.docItemPending, menuFor === doc.id && { zIndex: 30 }]}>
             <View style={styles.docRow}>
@@ -864,7 +881,7 @@ export const DocumentsSheet = memo(function DocumentsSheet({
                 <Pressable style={styles.iconBtn} onPress={() => handleRename(doc)} hitSlop={6}>
                   <Feather name="check" size={16} color={T.green} />
                 </Pressable>
-              ) : isWeb ? (
+              ) : menuItems.length === 0 ? null : isWeb ? (
                 // Web: Paper's floating menu drifted off the sheet, so this one is
                 // placed by the button itself.
                 <View style={{ position: 'relative', zIndex: menuFor === doc.id ? 20 : 0 }}>
@@ -878,7 +895,7 @@ export const DocumentsSheet = memo(function DocumentsSheet({
                   </Pressable>
                   {menuFor === doc.id ? (
                     <View style={styles.webMenu}>
-                      {docMenuItems(doc).map((it) => (
+                      {menuItems.map((it) => (
                         <Pressable key={it.title} style={styles.webMenuItem} onPress={it.onPress} accessibilityRole="button">
                           <Text style={[styles.webMenuText, it.danger && { color: T.coral }]}>{it.title}</Text>
                         </Pressable>
@@ -902,7 +919,7 @@ export const DocumentsSheet = memo(function DocumentsSheet({
                   }
                   contentStyle={styles.menu}
                 >
-                  {docMenuItems(doc).map((it) => (
+                  {menuItems.map((it) => (
                     <Menu.Item key={it.title} leadingIcon={it.icon} title={it.title} titleStyle={it.danger ? { color: T.coral } : undefined} onPress={it.onPress} />
                   ))}
                 </Menu>

@@ -112,7 +112,6 @@ export default function ManagerTaskTrackingScreen() {
       const { data, error } = await supabase
         .from('profiles')
         .select('id, full_name, employee_id, avatar_url, role')
-        .eq('is_active', true)
         .eq('manager_id', profile.id)
         .order('full_name');
 
