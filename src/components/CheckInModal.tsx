@@ -20,16 +20,23 @@ import { PaperOutlinedField } from './PaperOutlinedField';
 import { FieldChainScope } from './FieldChain';
 import { useDialogLift } from '../lib/useKeyboardHeight';
 import { WorkFile } from '../types/database';
+import { captureCameraPhotoMeta, PendingPhotoMeta } from '../lib/checkInPhotoMeta';
 import { MAX_WORK_FILES } from '../lib/employeeRecords';
 import { pickWorkFiles, WorkFileList } from './WorkFilePicker';
 
 const MAX_PHOTOS = 5;
 
+interface CapturedPhoto {
+  uri: string;
+  fromCamera: boolean;
+  meta: PendingPhotoMeta;
+}
+
 interface CheckInModalProps {
   visible: boolean;
   onDismiss: () => void;
   /** Photos are only collected when starting the day, not when editing the plan. */
-  onSubmit: (plan: string, photoUris?: string[], files?: WorkFile[]) => Promise<void>;
+  onSubmit: (plan: string, photoUris?: string[], files?: WorkFile[], photoMeta?: PendingPhotoMeta[]) => Promise<void>;
   isLoading?: boolean;
   /** Pre-fill the plan field: when updating a plan, or sending a sent-back check-in again */
   initialPlan?: string;
@@ -49,7 +56,8 @@ export function CheckInModal({
   const lifted = useDialogLift();
   const planRef = useRef('');
   const [charCount, setCharCount] = useState(0);
-  const [photos, setPhotos] = useState<{ uri: string; fromCamera: boolean }[]>([]);
+  const [photos, setPhotos] = useState<CapturedPhoto[]>([]);
+  const [capturingStamp, setCapturingStamp] = useState(false);
   const [files, setFiles] = useState<WorkFile[]>([]);
   const [error, setError] = useState('');
   const isEditMode = mode === 'edit';
@@ -60,6 +68,7 @@ export function CheckInModal({
     planRef.current = seed;
     setCharCount(seed.length);
     setPhotos([]);
+    setCapturingStamp(false);
     setFiles([]);
     setError('');
   }, [visible, isEditMode, initialPlan]);
@@ -87,7 +96,22 @@ export function CheckInModal({
         quality: 0.7,
       });
       if (!result.canceled && result.assets?.[0]) {
-        setPhotos((prev) => [...prev, { uri: result.assets[0].uri, fromCamera: false }]);
+        const uri = result.assets[0].uri;
+        setPhotos((prev) => [
+          ...prev,
+          {
+            uri,
+            fromCamera: false,
+            meta: {
+              taken_at: new Date().toISOString(),
+              latitude: null,
+              longitude: null,
+              accuracy: null,
+              address: null,
+              from_camera: false,
+            },
+          },
+        ]);
         setError('');
       }
     } catch {
@@ -111,10 +135,16 @@ export function CheckInModal({
         quality: 0.7,
       });
       if (!result.canceled && result.assets?.[0]) {
-        setPhotos((prev) => [...prev, { uri: result.assets[0].uri, fromCamera: true }]);
+        const uri = result.assets[0].uri;
+        const takenAt = new Date().toISOString();
+        setCapturingStamp(true);
+        const meta = await captureCameraPhotoMeta(takenAt);
+        setCapturingStamp(false);
+        setPhotos((prev) => [...prev, { uri, fromCamera: true, meta }]);
         setError('');
       }
     } catch {
+      setCapturingStamp(false);
       setError('Failed to capture photo');
     }
   };
@@ -140,6 +170,7 @@ export function CheckInModal({
       plan.trim().slice(0, 1000),
       isEditMode ? undefined : photos.map((p) => p.uri),
       isEditMode ? undefined : files,
+      isEditMode ? undefined : photos.map((p) => p.meta),
     );
   }, [onSubmit, isEditMode, photos, files]);
 
@@ -209,19 +240,20 @@ export function CheckInModal({
                   <Button
                     mode="contained"
                     onPress={takePhoto}
-                    disabled={isLoading || photos.length >= MAX_PHOTOS}
+                    disabled={isLoading || capturingStamp || photos.length >= MAX_PHOTOS}
+                    loading={capturingStamp}
                     icon="camera"
                     compact
                     style={styles.photoButton}
                     buttonColor={AppTheme.soft}
                     textColor={AppTheme.inkSoft}
                   >
-                    Camera
+                    {capturingStamp ? 'Locating…' : 'Camera'}
                   </Button>
                   <Button
                     mode="contained"
                     onPress={pickImage}
-                    disabled={isLoading || photos.length >= MAX_PHOTOS}
+                    disabled={isLoading || capturingStamp || photos.length >= MAX_PHOTOS}
                     icon="image"
                     compact
                     style={styles.photoButton}
@@ -287,7 +319,7 @@ export function CheckInModal({
                 mode="contained"
                 onPress={handleSubmit}
                 loading={isLoading}
-                disabled={isLoading}
+                disabled={isLoading || capturingStamp}
                 style={styles.submitButton}
                 buttonColor={AppTheme.charcoal}
                 textColor={AppTheme.white}

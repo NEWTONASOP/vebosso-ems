@@ -21,6 +21,7 @@ import {
   AnnouncementWithCreator,
   AppSetting,
   BackfillPermission,
+  CheckInPhotoMeta,
   LeaveRequest,
   LeaveRequestWithProfile,
   LocationPing,
@@ -34,6 +35,7 @@ import {
   WorkLogWithProfile
 } from '../types/database';
 import type { StoredWorkFile } from '../lib/employeeRecords';
+import type { PendingPhotoMeta } from '../lib/checkInPhotoMeta';
 
 // employeeRecords imports uploadCheckoutPhoto from here, so it is loaded on use.
 const storeWorkFiles = async (userId: string, files: WorkFile[]) =>
@@ -112,7 +114,7 @@ interface WorkState {
   channels: RealtimeChannel[];
 
   // Actions — Member
-  checkIn: (plan: string, photoUris?: string[], files?: WorkFile[]) => Promise<{ success: boolean; error?: string }>;
+  checkIn: (plan: string, photoUris?: string[], files?: WorkFile[], photoMeta?: PendingPhotoMeta[]) => Promise<{ success: boolean; error?: string }>;
   updateCheckInPlan: (plan: string) => Promise<{ success: boolean; error?: string }>;
   checkOut: (report: string, photoUris?: string[], files?: WorkFile[]) => Promise<{ success: boolean; error?: string }>;
   fetchTodayLog: (userId: string) => Promise<{ success: boolean; error?: string }>;
@@ -317,7 +319,7 @@ export const useWorkStore = create<WorkState>((set, get) => ({
   // MEMBER ACTIONS
   // ============================================================================
 
-  checkIn: async (plan: string, photoUris?: string[], files?: WorkFile[]) => {
+  checkIn: async (plan: string, photoUris?: string[], files?: WorkFile[], photoMeta?: PendingPhotoMeta[]) => {
     try {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) return { success: false, error: 'Not authenticated' };
@@ -326,10 +328,12 @@ export const useWorkStore = create<WorkState>((set, get) => ({
       }
 
       const today = format(new Date(), 'yyyy-MM-dd');
+      const nowIso = new Date().toISOString();
 
       // Upload required start-of-day camera photos into the same private bucket as
       // checkout photos — paths are already user-scoped by RLS.
       const uploadedPaths: string[] = [];
+      const uploadedMeta: CheckInPhotoMeta[] = [];
       for (let i = 0; i < photoUris.length; i++) {
         const uri = photoUris[i];
         const ext = uri.split('.').pop()?.split('?')[0] || 'jpg';
@@ -345,6 +349,17 @@ export const useWorkStore = create<WorkState>((set, get) => ({
         }
 
         uploadedPaths.push(path);
+        const m = photoMeta?.[i];
+        uploadedMeta.push({
+          path,
+          taken_at: m?.taken_at ?? nowIso,
+          latitude: m?.latitude ?? null,
+          longitude: m?.longitude ?? null,
+          accuracy: m?.accuracy ?? null,
+          mocked: m?.mocked ?? false,
+          address: m?.address ?? null,
+          from_camera: m?.from_camera ?? true,
+        });
       }
 
       // PDF / Word files go to the documents bucket now; they are listed under
@@ -363,26 +378,36 @@ export const useWorkStore = create<WorkState>((set, get) => ({
         return { success: false, error: 'You have already checked in today.' };
       }
 
-      const { data, error } = existing
-        ? await supabase
-            .rpc('redo_check_in', {
-              p_date: today,
-              p_plan: plan,
-              p_photos: uploadedPaths.length > 0 ? uploadedPaths : null,
-            })
-            .single()
-        : await supabase
-            .from('work_logs')
-            .insert({
-              user_id: user.id,
-              date: today,
-              check_in_time: new Date().toISOString(),
-              check_in_plan: plan,
-              check_in_photos: uploadedPaths.length > 0 ? uploadedPaths : null,
-              status: 'pending_approval' as WorkLogStatus,
-            })
-            .select()
-            .single();
+      const submitWithMeta = (includeMeta: boolean) =>
+        existing
+          ? supabase
+              .rpc('redo_check_in', {
+                p_date: today,
+                p_plan: plan,
+                p_photos: uploadedPaths.length > 0 ? uploadedPaths : null,
+                ...(includeMeta ? { p_photo_meta: uploadedMeta } : {}),
+              })
+              .single()
+          : supabase
+              .from('work_logs')
+              .insert({
+                user_id: user.id,
+                date: today,
+                check_in_time: nowIso,
+                check_in_plan: plan,
+                check_in_photos: uploadedPaths.length > 0 ? uploadedPaths : null,
+                ...(includeMeta ? { check_in_photo_meta: uploadedMeta } : {}),
+                status: 'pending_approval' as WorkLogStatus,
+              })
+              .select()
+              .single();
+
+      let { data, error } = await submitWithMeta(true);
+
+      // Cope cleanly if migration 091 hasn't been run yet.
+      if (error && /check_in_photo_meta|p_photo_meta|redo_check_in/i.test(error.message || '')) {
+        ({ data, error } = await submitWithMeta(false));
+      }
 
       if (error) {
         const msg = error.message || '';

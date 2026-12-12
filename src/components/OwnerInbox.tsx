@@ -10,6 +10,8 @@
 // ============================================================================
 
 import { leaveLabel } from '../lib/leaveDates';
+import { findCheckInPhotoMeta, formatPhotoStamp } from '../lib/checkInPhotoMeta';
+import { CheckInPhotoMeta } from '../types/database';
 import { Feather } from '@expo/vector-icons';
 import { format, formatDistanceToNow, parseISO } from 'date-fns';
 import { useFocusEffect } from 'expo-router';
@@ -442,9 +444,9 @@ export function OwnerInboxSheet({
               isCheckout
                 ? [
                     { label: 'Checkout', paths: w.check_out_photos ?? [] },
-                    { label: 'Check-in', paths: w.check_in_photos ?? [] },
+                    { label: 'Check-in', paths: w.check_in_photos ?? [], meta: w.check_in_photo_meta },
                   ]
-                : [{ label: 'Check-in', paths: w.check_in_photos ?? [] }]
+                : [{ label: 'Check-in', paths: w.check_in_photos ?? [], meta: w.check_in_photo_meta }]
             }
           />
           <WorkLogFiles workLogId={w.id} withCheckout={isCheckout} onMessage={onMessage} />
@@ -1012,13 +1014,17 @@ function WorkLogPhotos({
   groups,
   bucket = 'checkouts',
 }: {
-  groups: { label: string; paths: string[] }[];
+  groups: { label: string; paths: string[]; meta?: CheckInPhotoMeta[] | null }[];
   bucket?: string;
 }) {
   const withPhotos = groups.filter((g) => g.paths.length > 0);
   const pathKey = withPhotos.flatMap((g) => g.paths).join('|');
   const [urls, setUrls] = useState<Record<string, string>>({});
-  const [enlarged, setEnlarged] = useState<string | null>(null);
+  const [enlarged, setEnlarged] = useState<{
+    path: string;
+    caption?: string | null;
+    warning?: string | null;
+  } | null>(null);
 
   useEffect(() => {
     if (!pathKey) return;
@@ -1041,28 +1047,52 @@ function WorkLogPhotos({
 
   return (
     <View style={{ gap: 8, marginTop: 4 }}>
-      <ImageViewerModal uri={enlarged ? urls[enlarged] ?? null : null} onDismiss={() => setEnlarged(null)} />
+      <ImageViewerModal
+        uri={enlarged ? urls[enlarged.path] ?? null : null}
+        caption={enlarged?.caption}
+        warning={enlarged?.warning}
+        onDismiss={() => setEnlarged(null)}
+      />
       {withPhotos.map((g) => (
         <View key={g.label}>
           {withPhotos.length > 1 ? <Text style={styles.photoGroup}>{g.label}</Text> : null}
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-            {g.paths.map((path) => (
-              <Pressable
-                key={path}
-                onPress={() => urls[path] && setEnlarged(path)}
-                accessibilityRole="button"
-                accessibilityLabel={`${g.label} photo`}
-              >
-                {urls[path] ? (
-                  <Image source={imageSource(urls[path])} style={styles.photoThumb} contentFit="cover" />
-                ) : (
-                  <View style={[styles.photoThumb, styles.photoThumbLoading]}>
-                    <ActivityIndicator size="small" color={T.charcoal} />
-                  </View>
-                )}
-              </Pressable>
-            ))}
+            {g.paths.map((path, index) => {
+              const stamp = formatPhotoStamp(findCheckInPhotoMeta(g.meta, path, index));
+              return (
+                <Pressable
+                  key={path}
+                  onPress={() => urls[path] && setEnlarged({ path, caption: stamp?.overlay, warning: stamp?.warning })}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${g.label} photo`}
+                >
+                  {urls[path] ? (
+                    <Image source={imageSource(urls[path])} style={styles.photoThumb} contentFit="cover" />
+                  ) : (
+                    <View style={[styles.photoThumb, styles.photoThumbLoading]}>
+                      <ActivityIndicator size="small" color={T.charcoal} />
+                    </View>
+                  )}
+                </Pressable>
+              );
+            })}
           </ScrollView>
+          {g.paths.map((path, index) => {
+            const stamp = formatPhotoStamp(findCheckInPhotoMeta(g.meta, path, index));
+            if (!stamp) return null;
+            return (
+              <View key={`stamp-${path}`} style={{ marginTop: 4, gap: 2 }}>
+                <Text style={{ fontFamily: 'Inter_500Medium', fontSize: 11.5, color: T.inkSoft }} numberOfLines={2}>
+                  {stamp.inline}
+                </Text>
+                {stamp.warning ? (
+                  <Text style={{ fontFamily: 'Inter_600SemiBold', fontSize: 11.5, color: T.coral }}>
+                    {stamp.warning}
+                  </Text>
+                ) : null}
+              </View>
+            );
+          })}
         </View>
       ))}
     </View>

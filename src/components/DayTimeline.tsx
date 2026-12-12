@@ -310,6 +310,7 @@ function TimelineRow({
           workLogId={event.workLogId}
           phase={event.kind === 'check-out' ? 'check_out' : 'check_in'}
           photoPaths={event.photoPaths ?? []}
+          photoMeta={event.photoMeta}
           subtitle={event.date ? format(parseISO(event.date), 'EEE, d MMM yyyy') : undefined}
           onDismiss={() => setShowAttachments(false)}
         />

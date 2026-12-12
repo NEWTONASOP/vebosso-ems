@@ -10,10 +10,12 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 import { AppTheme as T } from '../constants/theme';
+import { findCheckInPhotoMeta, formatPhotoStamp } from '../lib/checkInPhotoMeta';
 import { fetchWorkLogFiles, openDocumentFile, signDocumentUrls } from '../lib/employeeRecords';
 import { imageSource } from '../lib/imageSource';
 import { supabase } from '../lib/supabase';
-import { EmployeeDocument } from '../types/database';
+import { useAuthStore } from '../store/authStore';
+import { CheckInPhotoMeta, EmployeeDocument } from '../types/database';
 import { ImageViewerModal } from './ImageViewerModal';
 import { SheetFrame } from './SheetFrame';
 
@@ -21,20 +23,28 @@ export function WorkLogAttachmentsSheet({
   workLogId,
   phase,
   photoPaths,
+  photoMeta,
   subtitle,
   onDismiss,
 }: {
   workLogId: string;
   phase: 'check_in' | 'check_out';
   photoPaths: string[];
+  photoMeta?: CheckInPhotoMeta[];
   subtitle?: string;
   onDismiss: () => void;
 }) {
+  const role = useAuthStore((s) => s.profile?.role);
+  const canSeePhotoStamp = role === 'owner' || role === 'manager';
   const [photoUrls, setPhotoUrls] = useState<Record<string, string>>({});
   const [files, setFiles] = useState<EmployeeDocument[]>([]);
   const [fileUrls, setFileUrls] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
-  const [enlarged, setEnlarged] = useState<string | null>(null);
+  const [enlarged, setEnlarged] = useState<{
+    path: string;
+    caption?: string | null;
+    warning?: string | null;
+  } | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
   const [error, setError] = useState('');
   const photoKey = photoPaths.join('|');
@@ -86,18 +96,47 @@ export function WorkLogAttachmentsSheet({
       iconColor={T.blue}
       iconBg={T.blueSoft}
     >
-      <ImageViewerModal uri={enlarged ? photoUrls[enlarged] ?? null : null} onDismiss={() => setEnlarged(null)} />
+      <ImageViewerModal
+        uri={enlarged ? photoUrls[enlarged.path] ?? null : null}
+        caption={enlarged?.caption}
+        warning={enlarged?.warning}
+        onDismiss={() => setEnlarged(null)}
+      />
       {loading ? (
         <ActivityIndicator color={T.charcoal} style={{ marginVertical: 24 }} />
       ) : (
         <>
           {photos.length ? (
-            <View style={styles.photos}>
-              {photos.map((path) => (
-                <Pressable key={path} onPress={() => setEnlarged(path)} accessibilityRole="button" accessibilityLabel="Photo">
-                  <Image source={imageSource(photoUrls[path])} style={styles.photo} contentFit="cover" />
-                </Pressable>
-              ))}
+            <View style={{ marginBottom: 10 }}>
+              <View style={styles.photos}>
+                {photos.map((path, index) => {
+                  const stamp = canSeePhotoStamp
+                    ? formatPhotoStamp(findCheckInPhotoMeta(photoMeta, path, index))
+                    : null;
+                  return (
+                    <Pressable
+                      key={path}
+                      onPress={() => setEnlarged({ path, caption: stamp?.overlay, warning: stamp?.warning })}
+                      accessibilityRole="button"
+                      accessibilityLabel="Photo"
+                    >
+                      <Image source={imageSource(photoUrls[path])} style={styles.photo} contentFit="cover" />
+                    </Pressable>
+                  );
+                })}
+              </View>
+              {canSeePhotoStamp
+                ? photos.map((path, index) => {
+                    const stamp = formatPhotoStamp(findCheckInPhotoMeta(photoMeta, path, index));
+                    if (!stamp) return null;
+                    return (
+                      <View key={`stamp-${path}`} style={{ marginTop: 4, gap: 2 }}>
+                        <Text style={styles.stampText}>{stamp.inline}</Text>
+                        {stamp.warning ? <Text style={styles.stampWarn}>{stamp.warning}</Text> : null}
+                      </View>
+                    );
+                  })
+                : null}
             </View>
           ) : null}
           {files.map((d) => (
@@ -128,8 +167,10 @@ export function WorkLogAttachmentsSheet({
 }
 
 const styles = StyleSheet.create({
-  photos: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 10 },
+  photos: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   photo: { width: 96, height: 96, borderRadius: 12, backgroundColor: T.soft },
+  stampText: { fontFamily: 'Inter_500Medium', fontSize: 12, color: T.inkSoft, lineHeight: 17 },
+  stampWarn: { fontFamily: 'Inter_600SemiBold', fontSize: 12, color: T.coral },
   file: {
     flexDirection: 'row',
     alignItems: 'center',

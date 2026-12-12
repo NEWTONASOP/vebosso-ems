@@ -7,7 +7,7 @@
 // ============================================================================
 
 import { AppTheme } from '../constants/theme';
-import { LeaveRequest, Task, WorkLog, WorkLogEvent } from '../types/database';
+import { CheckInPhotoMeta, LeaveRequest, Task, WorkLog, WorkLogEvent } from '../types/database';
 
 export type TimelineEventKind = 'check-in' | 'task' | 'check-out' | 'leave' | 'sent-back' | 'plan-update';
 
@@ -31,6 +31,8 @@ export interface TimelineEvent {
   photoCount?: number;
   /** The photos themselves (storage paths in the "checkouts" bucket). */
   photoPaths?: string[];
+  /** Time and location captured for check-in photos (091). */
+  photoMeta?: CheckInPhotoMeta[];
 }
 
 /** Why a day has no timeline, so the UI can explain rather than show nothing. */
@@ -144,6 +146,7 @@ export function buildDayTimeline({
         title: checkInLabel(workLog),
         photoCount: workLog.check_in_photos?.length ?? 0,
         photoPaths: workLog.check_in_photos ?? [],
+        photoMeta: workLog.check_in_photo_meta ?? undefined,
         // The reason is its own card once the log has recorded the send-back.
         subtitle: workLog.status === 'rejected' && !hasCheckInSentBack
           ? workLog.rejection_reason || workLog.check_in_plan
@@ -164,6 +167,7 @@ export function buildDayTimeline({
           title: checkInLabel(workLog),
           photoCount: workLog.check_in_photos?.length ?? 0,
           photoPaths: workLog.check_in_photos ?? [],
+          photoMeta: workLog.check_in_photo_meta ?? undefined,
           subtitle: e.body,
           ...checkInAccent(workLog),
         });

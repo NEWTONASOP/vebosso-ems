@@ -11,8 +11,10 @@ import { imageSource } from '../lib/imageSource';
 import { Modal, Portal, Text } from 'react-native-paper';
 import { AppTheme, appSoftShadow } from '../constants/theme';
 import { WORK_LOG_STATUS_CONFIG } from '../constants/roles';
+import { findCheckInPhotoMeta, formatPhotoStamp } from '../lib/checkInPhotoMeta';
 import { fetchWorkLogFiles, openDocumentFile, signDocumentUrls } from '../lib/employeeRecords';
 import { supabase } from '../lib/supabase';
+import { useAuthStore } from '../store/authStore';
 import { EmployeeDocument, Task, WorkLog } from '../types/database';
 import { ImageViewerModal } from './ImageViewerModal';
 
@@ -50,9 +52,15 @@ export function WorkLogDetail({
   hasPrevDay = false,
   hasNextDay = false
 }: WorkLogDetailProps) {
+  const role = useAuthStore((s) => s.profile?.role);
+  const canSeePhotoStamp = role === 'owner' || role === 'manager';
   const [checkInPhotoUrls, setCheckInPhotoUrls] = useState<string[]>([]);
   const [checkOutPhotoUrls, setCheckOutPhotoUrls] = useState<string[]>([]);
-  const [selectedPhoto, setSelectedPhoto] = useState<string | null>(null);
+  const [selectedPhoto, setSelectedPhoto] = useState<{
+    url: string;
+    caption?: string | null;
+    warning?: string | null;
+  } | null>(null);
   const [expandedTasks, setExpandedTasks] = useState<string[]>([]);
   // PDF / Word files attached at check-in or check-out.
   const [workFiles, setWorkFiles] = useState<EmployeeDocument[]>([]);
@@ -292,17 +300,36 @@ export function WorkLogDetail({
             <Section label="Start photos">
               <ScrollView horizontal showsHorizontalScrollIndicator={false}>
                 <View style={styles.photosContainer}>
-                  {checkInPhotoUrls.map((url, index) => (
-                    <Pressable
-                      key={`in-${index}`}
-                      onPress={() => setSelectedPhoto(url)}
-                      style={({ pressed }) => [styles.photoWrapper, pressed && { opacity: 0.9 }]}
-                    >
-                      <Image source={imageSource(url)} style={styles.photo} contentFit="cover" />
-                    </Pressable>
-                  ))}
+                  {checkInPhotoUrls.map((url, index) => {
+                    const path = workLog.check_in_photos?.[index];
+                    const stamp = canSeePhotoStamp
+                      ? formatPhotoStamp(findCheckInPhotoMeta(workLog.check_in_photo_meta, path, index))
+                      : null;
+                    return (
+                      <Pressable
+                        key={`in-${index}`}
+                        onPress={() => setSelectedPhoto({ url, caption: stamp?.overlay, warning: stamp?.warning })}
+                        style={({ pressed }) => [styles.photoWrapper, pressed && { opacity: 0.9 }]}
+                      >
+                        <Image source={imageSource(url)} style={styles.photo} contentFit="cover" />
+                      </Pressable>
+                    );
+                  })}
                 </View>
               </ScrollView>
+              {canSeePhotoStamp
+                ? checkInPhotoUrls.map((_, index) => {
+                    const path = workLog.check_in_photos?.[index];
+                    const stamp = formatPhotoStamp(findCheckInPhotoMeta(workLog.check_in_photo_meta, path, index));
+                    if (!stamp) return null;
+                    return (
+                      <View key={`in-stamp-${index}`} style={styles.photoStampRow}>
+                        <Text style={styles.photoStampText}>{stamp.inline}</Text>
+                        {stamp.warning ? <Text style={styles.photoStampWarn}>{stamp.warning}</Text> : null}
+                      </View>
+                    );
+                  })
+                : null}
             </Section>
           ) : null}
 
@@ -319,7 +346,7 @@ export function WorkLogDetail({
                   {checkOutPhotoUrls.map((url, index) => (
                     <Pressable
                       key={`out-${index}`}
-                      onPress={() => setSelectedPhoto(url)}
+                      onPress={() => setSelectedPhoto({ url })}
                       style={({ pressed }) => [styles.photoWrapper, pressed && { opacity: 0.9 }]}
                     >
                       <Image source={imageSource(url)} style={styles.photo} contentFit="cover" />
@@ -422,7 +449,12 @@ export function WorkLogDetail({
         </ScrollView>
       </Modal>
 
-      <ImageViewerModal uri={selectedPhoto} onDismiss={() => setSelectedPhoto(null)} />
+      <ImageViewerModal
+        uri={selectedPhoto?.url ?? null}
+        caption={selectedPhoto?.caption}
+        warning={selectedPhoto?.warning}
+        onDismiss={() => setSelectedPhoto(null)}
+      />
     </Portal>
   );
 }
@@ -734,6 +766,21 @@ const styles = StyleSheet.create({
   photo: {
     width: '100%',
     height: '100%',
+  },
+  photoStampRow: {
+    marginTop: 6,
+    gap: 2,
+  },
+  photoStampText: {
+    fontSize: 12,
+    fontFamily: 'Inter_500Medium',
+    color: AppTheme.inkSoft,
+    lineHeight: 17,
+  },
+  photoStampWarn: {
+    fontSize: 12,
+    fontFamily: 'Inter_600SemiBold',
+    color: AppTheme.coral,
   },
   fullImageModal: {
     margin: 0,

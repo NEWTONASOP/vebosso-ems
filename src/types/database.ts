@@ -35,6 +35,19 @@ export interface Profile {
   created_by: string | null;
 }
 
+export interface CheckInPhotoMeta {
+  /** Storage path in the `checkouts` bucket. */
+  path: string;
+  /** ISO timestamp when the photo was taken on the device. */
+  taken_at: string;
+  latitude: number | null;
+  longitude: number | null;
+  accuracy: number | null;
+  mocked?: boolean;
+  address: string | null;
+  from_camera: boolean;
+}
+
 export interface WorkLog {
   id: string;
   user_id: string;
@@ -52,6 +65,7 @@ export interface WorkLog {
   rejection_reason: string | null;
   total_hours: number | null;
   check_in_photos: string[] | null;
+  check_in_photo_meta?: CheckInPhotoMeta[] | null;
   check_out_photos: string[] | null;
   created_at: string;
   updated_at: string;
@@ -747,6 +761,7 @@ export interface WorkLogUpdate {
   rejection_reason?: string;
   total_hours?: number;
   check_in_photos?: string[];
+  check_in_photo_meta?: CheckInPhotoMeta[];
   check_out_photos?: string[];
 }
 

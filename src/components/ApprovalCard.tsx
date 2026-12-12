@@ -16,6 +16,7 @@ import { Feather } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { AppTheme, appSoftShadow } from '../constants/theme';
 import { WORK_LOG_STATUS_CONFIG } from '../constants/roles';
+import { findCheckInPhotoMeta, formatPhotoStamp } from '../lib/checkInPhotoMeta';
 import { formatWorkLogDateLabel } from '../lib/workLogDates';
 import { WorkLogWithProfile } from '../types/database';
 import { supabase } from '../lib/supabase';
@@ -37,7 +38,11 @@ export function ApprovalCard({ workLog, onApprove, onReject, onAssignAndApprove,
   const [showTaskDialog, setShowTaskDialog] = useState(false);
   const [checkInPhotoUrls, setCheckInPhotoUrls] = useState<string[]>([]);
   const [checkOutPhotoUrls, setCheckOutPhotoUrls] = useState<string[]>([]);
-  const [selectedPhoto, setSelectedPhoto] = useState<string | null>(null);
+  const [selectedPhoto, setSelectedPhoto] = useState<{
+    url: string;
+    caption?: string | null;
+    warning?: string | null;
+  } | null>(null);
 
   // Reset state during render when workLog changes
   const [prevWorkLogId, setPrevWorkLogId] = useState<string | undefined>(undefined);
@@ -227,17 +232,32 @@ export function ApprovalCard({ workLog, onApprove, onReject, onAssignAndApprove,
             <View style={styles.photosSection}>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.photosScroll}>
                 <View style={styles.photosContainer}>
-                  {checkInPhotoUrls.map((url, index) => (
-                    <Pressable
-                      key={`in-${index}`}
-                      onPress={() => setSelectedPhoto(url)}
-                      style={({ pressed }) => [styles.photoWrapper, pressed && { opacity: 0.9 }]}
-                    >
-                      <Image source={imageSource(url)} style={styles.photo} contentFit="cover" />
-                    </Pressable>
-                  ))}
+                  {checkInPhotoUrls.map((url, index) => {
+                    const path = workLog.check_in_photos?.[index];
+                    const stamp = formatPhotoStamp(findCheckInPhotoMeta(workLog.check_in_photo_meta, path, index));
+                    return (
+                      <Pressable
+                        key={`in-${index}`}
+                        onPress={() => setSelectedPhoto({ url, caption: stamp?.overlay, warning: stamp?.warning })}
+                        style={({ pressed }) => [styles.photoWrapper, pressed && { opacity: 0.9 }]}
+                      >
+                        <Image source={imageSource(url)} style={styles.photo} contentFit="cover" />
+                      </Pressable>
+                    );
+                  })}
                 </View>
               </ScrollView>
+              {checkInPhotoUrls.map((_, index) => {
+                const path = workLog.check_in_photos?.[index];
+                const stamp = formatPhotoStamp(findCheckInPhotoMeta(workLog.check_in_photo_meta, path, index));
+                if (!stamp) return null;
+                return (
+                  <View key={`in-stamp-${index}`} style={styles.photoStampRow}>
+                    <Text style={styles.photoStampText} numberOfLines={2}>{stamp.inline}</Text>
+                    {stamp.warning ? <Text style={styles.photoStampWarn}>{stamp.warning}</Text> : null}
+                  </View>
+                );
+              })}
             </View>
           )}
         </View>
@@ -263,7 +283,7 @@ export function ApprovalCard({ workLog, onApprove, onReject, onAssignAndApprove,
                   {checkOutPhotoUrls.map((url, index) => (
                     <Pressable
                       key={`out-${index}`}
-                      onPress={() => setSelectedPhoto(url)}
+                      onPress={() => setSelectedPhoto({ url })}
                       style={({ pressed }) => [styles.photoWrapper, pressed && { opacity: 0.9 }]}
                     >
                       <Image source={imageSource(url)} style={styles.photo} contentFit="cover" />
@@ -352,7 +372,12 @@ export function ApprovalCard({ workLog, onApprove, onReject, onAssignAndApprove,
         </Dialog>
       </Portal>
 
-      <ImageViewerModal uri={selectedPhoto} onDismiss={() => setSelectedPhoto(null)} />
+      <ImageViewerModal
+        uri={selectedPhoto?.url ?? null}
+        caption={selectedPhoto?.caption}
+        warning={selectedPhoto?.warning}
+        onDismiss={() => setSelectedPhoto(null)}
+      />
     </Animated.View>
   );
 }
@@ -602,6 +627,21 @@ const styles = StyleSheet.create({
   photo: {
     width: '100%',
     height: '100%',
+  },
+  photoStampRow: {
+    marginTop: 4,
+    gap: 2,
+  },
+  photoStampText: {
+    fontFamily: 'Inter_500Medium',
+    fontSize: 11.5,
+    color: AppTheme.inkSoft,
+    lineHeight: 16,
+  },
+  photoStampWarn: {
+    fontFamily: 'Inter_600SemiBold',
+    fontSize: 11.5,
+    color: AppTheme.coral,
   },
   fullImageModal: {
     margin: 0,

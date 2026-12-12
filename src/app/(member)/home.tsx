@@ -26,6 +26,7 @@ import {
   AppSpace,
   AppRadius,
 } from '../../constants/theme';
+import { PendingPhotoMeta } from '../../lib/checkInPhotoMeta';
 import { addMyTask } from '../../lib/selfTasks';
 import { useAuthStore } from '../../store/authStore';
 import { useShallow } from 'zustand/react/shallow';
@@ -99,9 +100,9 @@ export default function MemberHomeScreen() {
     }
   };
 
-  const handleCheckIn = useCallback(async (plan: string, photoUris?: string[], files?: WorkFile[]) => {
+  const handleCheckIn = useCallback(async (plan: string, photoUris?: string[], files?: WorkFile[], photoMeta?: PendingPhotoMeta[]) => {
     setCheckInLoading(true);
-    const result = await checkIn(plan, photoUris, files);
+    const result = await checkIn(plan, photoUris, files, photoMeta);
     setCheckInLoading(false);
     if (result.success) {
       setShowCheckIn(false);

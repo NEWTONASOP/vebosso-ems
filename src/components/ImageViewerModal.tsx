@@ -14,11 +14,16 @@ import { AppTheme as T } from '../constants/theme';
 export function ImageViewerModal({
   uri,
   title,
+  caption,
+  warning,
   onDismiss,
 }: {
   /** Shown while set; null closes it. */
   uri: string | null;
   title?: string;
+  /** Optional time/location stamp overlaid at the bottom of the photo. */
+  caption?: string | null;
+  warning?: string | null;
   onDismiss: () => void;
 }) {
   const { height } = useWindowDimensions();
@@ -33,8 +38,14 @@ export function ImageViewerModal({
           </Pressable>
         </View>
         {uri ? (
-          <Pressable onPress={onDismiss} accessibilityLabel="Close photo">
+          <Pressable onPress={onDismiss} accessibilityLabel="Close photo" style={styles.imageWrap}>
             <Image source={imageSource(uri)} style={[styles.image, { height: Math.round(height * 0.72) }]} contentFit="contain" />
+            {caption || warning ? (
+              <View style={styles.stampBar}>
+                {caption ? <Text style={styles.stampText}>{caption}</Text> : null}
+                {warning ? <Text style={styles.stampWarn}>{warning}</Text> : null}
+              </View>
+            ) : null}
           </Pressable>
         ) : null}
       </Modal>
@@ -59,5 +70,31 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  imageWrap: {
+    position: 'relative',
+    borderRadius: 12,
+    overflow: 'hidden',
+  },
   image: { width: '100%', borderRadius: 12 },
+  stampBar: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(10, 15, 30, 0.76)',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 3,
+  },
+  stampText: {
+    fontFamily: 'Inter_600SemiBold',
+    fontSize: 12.5,
+    color: T.white,
+    lineHeight: 18,
+  },
+  stampWarn: {
+    fontFamily: 'Inter_600SemiBold',
+    fontSize: 12,
+    color: '#FCA5A5',
+  },
 });
