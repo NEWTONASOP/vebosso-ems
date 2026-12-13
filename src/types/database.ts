@@ -395,6 +395,7 @@ export interface BossMessageWithSender extends BossMessage {
 }
 
 export interface Venue {
+  company: BillBrand;
   id: string;
   /** The day the venue was met, "yyyy-MM-dd". */
   met_on: string;
@@ -483,6 +484,7 @@ export type VenueInput = Pick<Venue, 'met_on' | 'venue_name' | 'location' | 'con
 
 /** A city venues are grouped under. Anyone with Venues access can add one. */
 export interface VenueCity {
+  company: BillBrand;
   id: string;
   name: string;
   created_by: string | null;

@@ -7,7 +7,7 @@
 // ============================================================================
 
 import { Platform } from 'react-native';
-import { CloudImage, Venue, VenueBrand, VenueCity, VenueContact, VenueInput } from '../types/database';
+import { BillBrand, CloudImage, Venue, VenueBrand, VenueCity, VenueContact, VenueInput } from '../types/database';
 import { parseSupabaseError } from './errors';
 import { sendPushNotificationToRole } from './notifications';
 import { supabase } from './supabase';
@@ -151,9 +151,9 @@ export async function fetchVenues(): Promise<Result<Venue[]>> {
   return { success: true, data: (data || []) as Venue[] };
 }
 
-export async function addVenue(input: VenueInput, adderId: string, isOwner: boolean): Promise<Result> {
+export async function addVenue(input: VenueInput, adderId: string, isOwner: boolean, company: BillBrand): Promise<Result> {
   const row = clean(input);
-  const { error } = await supabase.from('venues').insert({ ...row, added_by: adderId });
+  const { error } = await supabase.from('venues').insert({ ...row, company, added_by: adderId });
   if (error) return fail(error);
 
   if (!isOwner) {
@@ -171,12 +171,12 @@ export async function addVenue(input: VenueInput, adderId: string, isOwner: bool
 }
 
 /** Many venues at once (Excel import), 200 per request. One notification to the owner for the lot. */
-export async function addVenues(inputs: VenueInput[], adderId: string, isOwner: boolean): Promise<Result<number>> {
+export async function addVenues(inputs: VenueInput[], adderId: string, isOwner: boolean, company: BillBrand): Promise<Result<number>> {
   const CHUNK = 200;
   let done = 0;
   let failure = '';
   for (let i = 0; i < inputs.length; i += CHUNK) {
-    const rows = inputs.slice(i, i + CHUNK).map((v) => ({ ...clean(v), added_by: adderId }));
+    const rows = inputs.slice(i, i + CHUNK).map((v) => ({ ...clean(v), company, added_by: adderId }));
     const { error } = await supabase.from('venues').insert(rows);
     if (error) {
       failure = done ? `${done} added, then: ${parseSupabaseError(error)}` : parseSupabaseError(error);
@@ -212,10 +212,10 @@ export async function fetchCities(): Promise<Result<VenueCity[]>> {
   return { success: true, data: (data || []) as VenueCity[] };
 }
 
-export async function addCity(name: string): Promise<Result<VenueCity>> {
+export async function addCity(name: string, company: BillBrand): Promise<Result<VenueCity>> {
   const clean = name.trim().replace(/\s+/g, ' ').slice(0, 80);
   if (!clean) return { success: false, error: 'Type the city name' };
-  const { data, error } = await supabase.from('venue_cities').insert({ name: clean }).select().single();
+  const { data, error } = await supabase.from('venue_cities').insert({ name: clean, company }).select().single();
   if (error) {
     const text = parseSupabaseError(error);
     return { success: false, error: /duplicate|unique/i.test(text) ? `${clean} is already on the list` : text };
@@ -236,10 +236,10 @@ export async function fetchBrands(): Promise<Result<VenueBrand[]>> {
   return { success: true, data: (data || []) as VenueBrand[] };
 }
 
-export async function addBrand(name: string): Promise<Result<VenueBrand>> {
+export async function addBrand(name: string, company: BillBrand): Promise<Result<VenueBrand>> {
   const clean = name.trim().replace(/\s+/g, ' ').slice(0, 80);
   if (!clean) return { success: false, error: 'Type the brand name' };
-  const { data, error } = await supabase.from('venue_brands').insert({ name: clean }).select().single();
+  const { data, error } = await supabase.from('venue_brands').insert({ name: clean, company }).select().single();
   if (error) {
     const text = parseSupabaseError(error);
     return { success: false, error: /duplicate|unique/i.test(text) ? `${clean} is already on the list` : text };
@@ -259,4 +259,9 @@ export async function deleteVenue(id: string): Promise<Result> {
   const { error } = await supabase.from('venues').delete().eq('id', id);
   if (error) return fail(error);
   return { success: true, data: undefined };
+}
+
+export async function moveVenueGroup(kind: 'city' | 'brand', id: string, from: BillBrand): Promise<Result<number>> {
+  const { data, error } = await supabase.rpc('move_venue_group', { p_kind: kind, p_id: id, p_from: from });
+  return error ? fail(error) : { success: true, data };
 }

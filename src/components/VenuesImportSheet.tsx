@@ -1,3 +1,4 @@
+import type { BillBrand } from '../types/database';
 // ============================================================================
 // VEBOSSO EMS — Import venues from Excel / CSV
 // One row per venue (see venuesFile.ts for the columns). Cities and brands are
@@ -27,6 +28,7 @@ const NOTES_SHOWN = 6;
 export function VenuesImportSheet({
   cities,
   brands,
+  company,
   existing,
   target,
   canAdd,
@@ -37,6 +39,7 @@ export function VenuesImportSheet({
   cities: VenueCity[];
   brands: VenueBrand[];
   /** The venues already on the list, to leave out the same ones again. */
+  company: BillBrand;
   existing: Venue[];
   /** Opened from this city or brand: every venue goes in here. */
   target?: { kind: 'city' | 'brand'; id: string; name: string } | null;
@@ -113,7 +116,7 @@ export function VenuesImportSheet({
 
   /** The id of a city / brand by name, adding it if needed. */
   const idFor = async (kind: 'city' | 'brand', name: string): Promise<string | null> => {
-    const res = kind === 'city' ? await addCity(name) : await addBrand(name);
+    const res = kind === 'city' ? await addCity(name, company) : await addBrand(name, company);
     if (res.success) return res.data.id;
     // Added by someone else in the meantime: look again.
     const again = kind === 'city' ? await fetchCities() : await fetchBrands();
@@ -145,7 +148,7 @@ export function VenuesImportSheet({
         city_id: v.city ? cityId.get(key(v.city)) ?? null : null,
         brand_id: v.brand ? brandId.get(key(v.brand)) ?? null : null,
       }));
-      const res = await addVenues(inputs, profile.id, profile.role === 'owner');
+      const res = await addVenues(inputs, profile.id, profile.role === 'owner', company);
       if (!res.success) return setError(res.error);
       onDone(`${res.data} ${res.data === 1 ? 'venue' : 'venues'} imported`);
       onDismiss();

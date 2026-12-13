@@ -48,7 +48,7 @@ export function VenuesShortcut({ role }: { role: 'manager' | 'member' }) {
       <View style={{ flex: 1 }}>
         <Text style={styles.title}>Venues</Text>
         <Text style={styles.hint} numberOfLines={1}>
-          {count === null ? 'Venues onboarded to VEBOSSO' : `${count} onboarded`}
+          {count === null ? 'Venues onboarded' : `${count} onboarded`}
         </Text>
       </View>
       <Feather name="chevron-right" size={18} color={T.mute} />

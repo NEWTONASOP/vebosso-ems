@@ -1,3 +1,5 @@
+import type { BillBrand } from '../types/database';
+import { BRANDS } from '../lib/billBrands';
 // ============================================================================
 // VEBOSSO EMS — Venue Form Sheet
 // Add a venue (anyone with Venues access) or edit one (its adder, or the
@@ -26,6 +28,7 @@ interface VenueFormSheetProps {
   /** Present when editing (owner). */
   venue?: Venue | null;
   /** The current list, for the duplicate warning. */
+  company: BillBrand;
   existing: Venue[];
   /** Cities to choose from (cities are added on the venues list). */
   cities: VenueCity[];
@@ -44,6 +47,7 @@ export function VenueFormSheet({
   onDismiss,
   onSaved,
   venue,
+  company,
   existing,
   cities,
   brands,
@@ -102,7 +106,7 @@ export function VenueFormSheet({
     setSaving(true);
     const res = venue
       ? await updateVenue(venue.id, input)
-      : await addVenue(input, profile.id, profile.role === 'owner');
+      : await addVenue(input, profile.id, profile.role === 'owner', company);
     setSaving(false);
 
     if (res.success) {
@@ -120,7 +124,7 @@ export function VenueFormSheet({
       visible
       onDismiss={onDismiss}
       title={venue ? 'Edit venue' : 'Add a venue'}
-      subtitle={venue ? venue.venue_name : 'A venue you met for VEBOSSO'}
+      subtitle={venue ? venue.venue_name : `A venue you met for ${BRANDS[company].label}`}
       icon="map-pin"
       iconColor={T.blue}
       iconBg={T.blueSoft}

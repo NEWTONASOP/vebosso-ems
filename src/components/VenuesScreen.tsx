@@ -1,12 +1,6 @@
 // ============================================================================
 // VEBOSSO EMS — Venues Screen (shared by owner, manager, member)
-// Every venue onboarded to VEBOSSO as a table: when it was met, who met it,
-// the venue, where, and the person met there. Each person sees and works on
-// only the venues they added — unless the owner turns on "Share venues with
-// everyone" in Settings (052); the owner always sees all of them. Venues in
-// business with VEBOSSO show green. Venues are grouped city by city
-// (collapsible), venues without a city last. Cities are one shared list
-// everyone sees and can add to; only the owner removes a city.
+// Cities and hotel brands are shared. Each venue belongs to one company.
 // ============================================================================
 
 import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -30,6 +24,7 @@ import { Alert } from '../lib/alert';
 import { useMyAccess } from '../lib/accessRules';
 import { supabase } from '../lib/supabase';
 import {
+  moveVenueGroup,
   addBrand,
   addCity,
   deleteBrand,
@@ -44,7 +39,8 @@ import {
   venueContacts,
   whatsappUrl,
 } from '../lib/venues';
-import { Venue, VenueBrand, VenueCity, VenueContact } from '../types/database';
+import { BRAND_KEYS, BRANDS } from '../lib/billBrands';
+import { BillBrand, Venue, VenueBrand, VenueCity, VenueContact } from '../types/database';
 import { Chevron, DropdownBody } from './Dropdown';
 import { SheetFrame } from './SheetFrame';
 import { EmailPeopleSheet } from './EmailPeopleSheet';
@@ -91,6 +87,11 @@ interface VenuesScreenProps {
   showBack?: boolean;
 }
 
+let lastCompany: BillBrand = 'vebosso';
+function rememberCompany(value: BillBrand) {
+  lastCompany = value;
+}
+
 export function VenuesScreen({ canManage, showBack }: VenuesScreenProps) {
   // Shrink to the space above the keyboard so the focused box stays in sight.
   const { ref: keyboardRef, overlap: keyboardInset } = useKeyboardOverlap();
@@ -101,9 +102,21 @@ export function VenuesScreen({ canManage, showBack }: VenuesScreenProps) {
   const access = useMyAccess('venues');
   // "?add=1" (from the home shortcut) opens straight into the add form.
   const { add } = useLocalSearchParams<{ add?: string }>();
-  const [venues, setVenues] = useState<Venue[]>([]);
-  const [cities, setCities] = useState<VenueCity[]>([]);
-  const [brands, setBrands] = useState<VenueBrand[]>([]);
+  const [allVenues, setVenues] = useState<Venue[]>([]);
+  const [allCities, setCities] = useState<VenueCity[]>([]);
+  const [allBrands, setBrands] = useState<VenueBrand[]>([]);
+  const [company, setCompany] = useState<BillBrand>(() => lastCompany);
+  const destination = company === 'vebosso' ? 'navgrah' : 'vebosso';
+  const label = BRANDS[company].label;
+  const venues = useMemo(() => allVenues.filter(v => (v.company ?? 'vebosso') === company), [allVenues, company]);
+  const cities = useMemo(() => {
+    const linked = new Set(venues.map(v => v.city_id));
+    return allCities.filter(c => (c.company ?? 'vebosso') === company || linked.has(c.id));
+  }, [allCities, company, venues]);
+  const brands = useMemo(() => {
+    const linked = new Set(venues.map(v => v.brand_id));
+    return allBrands.filter(b => (b.company ?? 'vebosso') === company || linked.has(b.id));
+  }, [allBrands, company, venues]);
   // Open groups (city and brand ids never clash; the two "No …" groups have their own keys).
   const [openCities, setOpenCities] = useState<Set<string>>(() => new Set());
   // How many venues each open city shows (PAGE to start) — a city full of
@@ -143,7 +156,7 @@ export function VenuesScreen({ canManage, showBack }: VenuesScreenProps) {
   const saveItem = async () => {
     if (newItem === null) return;
     setSavingItem(true);
-    const res = newItem.kind === 'city' ? await addCity(newItem.text) : await addBrand(newItem.text);
+    const res = newItem.kind === 'city' ? await addCity(newItem.text, company) : await addBrand(newItem.text, company);
     setSavingItem(false);
     if (!res.success) return setSnack(res.error);
     const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name);
@@ -203,10 +216,10 @@ export function VenuesScreen({ canManage, showBack }: VenuesScreenProps) {
     setRefreshing(false);
   };
 
-  useEffect(() => setShownVenues({}), [query]);
+  const search = (value: string) => { setQuery(value); setShownVenues({}); };
 
-  const cityName = (id: string | null) => cities.find((c) => c.id === id)?.name ?? null;
-  const brandName = (id: string | null) => brands.find((b) => b.id === id)?.name ?? null;
+  const cityName = useCallback((id: string | null) => cities.find((c) => c.id === id)?.name ?? null, [cities]);
+  const brandName = useCallback((id: string | null) => brands.find((b) => b.id === id)?.name ?? null, [brands]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -221,7 +234,7 @@ export function VenuesScreen({ canManage, showBack }: VenuesScreenProps) {
         ...venueContacts(v).flatMap((c) => [c.name, c.role, c.email, c.phone]),
       ].some((f) => f?.toLowerCase().includes(q))
     );
-  }, [venues, query, cities, brands]);
+  }, [venues, query, cityName, brandName]);
 
   // Venues grouped by city and, separately, by brand, each in name order, with
   // the venues that have none (or whose city / brand was removed) last. A venue
@@ -258,14 +271,38 @@ export function VenuesScreen({ canManage, showBack }: VenuesScreenProps) {
   const whatsapp = (phone: string) => open(whatsappUrl(phone), 'Could not open WhatsApp');
 
 
+  const switchCompany = (next: BillBrand) => {
+    rememberCompany(next);
+    setCompany(next);
+    setMenuFor(null);
+    setQuery('');
+    setShownVenues({});
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
+  };
+
+  const confirmMove = (kind: Kind, group: Group) => {
+    const count = venues.filter(v => (kind === 'city' ? v.city_id : v.brand_id) === group.id).length;
+    const target = BRANDS[destination].label;
+    Alert.alert(`Move ${group.name} to ${target}?`,
+      `Move this ${kind} and all its venues (${count}) from ${label}, including any hidden by search. Contacts, photos, proof and group links stay attached.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Move', onPress: async () => {
+          const result = await moveVenueGroup(kind, group.id, company);
+          if (!result.success) return Alert.alert('Move failed', result.error);
+          await load();
+          switchCompany(destination);
+          setSnack(`${group.name} moved to ${target} (${result.data} venues)`);
+        } },
+      ]);
+  };
+
   /** Owner only. Venues in it move to "No city" / "No brand"; nothing is deleted. */
   const confirmDeleteGroup = (kind: Kind, c: Group) => {
     const t = KIND_TEXT[kind];
     Alert.alert(
       `Remove ${c.name}?`,
-      c.venues.length
-        ? `The ${c.venues.length} ${c.venues.length === 1 ? 'venue' : 'venues'} in it will move to "${t.none}". No venue is deleted.`
-        : `This ${t.one} has no venues.`,
+      `This removes the ${t.one} from both companies. Linked venues will keep their other details. No venue is deleted.`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -389,9 +426,9 @@ export function VenuesScreen({ canManage, showBack }: VenuesScreenProps) {
       }
     };
     Alert.alert(
-      next ? 'In business with VEBOSSO?' : 'Remove the mark?',
+      next ? `In business with ${label}?` : 'Remove the mark?',
       next
-        ? `Mark ${v.venue_name} as a venue that has given permission and works with VEBOSSO.`
+        ? `Mark ${v.venue_name} as a venue that has given permission and works with ${label}.`
         : `${v.venue_name} will no longer show as in business.`,
       [
         { text: 'Cancel', style: 'cancel' },
@@ -563,6 +600,16 @@ export function VenuesScreen({ canManage, showBack }: VenuesScreenProps) {
                         ) : null}
                         {canManage ? (
                           <Menu.Item
+                            leadingIcon="folder-move-outline"
+                            title={`Move to ${BRANDS[destination].label}`}
+                            onPress={() => {
+                              setMenuFor(null);
+                              confirmMove(kind, g);
+                            }}
+                          />
+                        ) : null}
+                        {canManage ? (
+                          <Menu.Item
                             leadingIcon="trash-can-outline"
                             title={`Remove ${text.one}`}
                             titleStyle={{ color: T.coral }}
@@ -635,19 +682,52 @@ export function VenuesScreen({ canManage, showBack }: VenuesScreenProps) {
 
 
 
+      <View style={styles.brands}>
+        {BRAND_KEYS.map((k) => {
+          const active = company === k;
+          const t = BRANDS[k];
+          return (
+            <Pressable
+              key={k}
+              onPress={() => switchCompany(k)}
+              style={[
+                styles.brandBtn,
+                active && { backgroundColor: t.primary, borderColor: t.primary },
+              ]}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: active }}
+              accessibilityLabel={`${t.label} venues`}
+            >
+              <View style={styles.brandDots}>
+                {t.colors.map((c) => (
+                  <View key={c} style={[styles.brandDot, { backgroundColor: c }, active && styles.brandDotOnDark]} />
+                ))}
+              </View>
+              <Text
+                style={[styles.brandText, active && styles.brandTextActive, { flexShrink: 1 }]}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                minimumFontScale={0.7}
+              >
+                {t.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
       <View style={styles.searchRow}>
       <View style={styles.searchWrap}>
         <Feather name="search" size={16} color={T.mute} />
         <TextInput
           value={query}
-          onChangeText={setQuery}
+          onChangeText={search}
           placeholder="Search venue, place, person, email…"
           placeholderTextColor={T.mute}
           style={styles.search}
           autoCorrect={false}
         />
         {query ? (
-          <Pressable onPress={() => setQuery('')} hitSlop={8} accessibilityLabel="Clear search">
+          <Pressable onPress={() => search('')} hitSlop={8} accessibilityLabel="Clear search">
             <Feather name="x" size={16} color={T.mute} />
           </Pressable>
         ) : null}
@@ -698,7 +778,7 @@ export function VenuesScreen({ canManage, showBack }: VenuesScreenProps) {
 
         {!isLoading && filtered.length > 0 ? (
           <Text style={styles.hint}>
-            Green rows are in business with VEBOSSO · swipe sideways for every column · tap a phone to call, an email to write · "Email" to write to several people · tap a row for details
+            Green rows are in business with {label} · swipe sideways for every column · tap a phone to call, an email to write · tap Email to write to several people · tap a row for details
           </Text>
         ) : null}
       </ScrollView>
@@ -731,7 +811,7 @@ export function VenuesScreen({ canManage, showBack }: VenuesScreenProps) {
                       color={detail.in_business ? T.inkSoft : T.white}
                     />
                     <Text style={[styles.detailBtnText, { color: detail.in_business ? T.inkSoft : T.white }]}>
-                      {detail.in_business ? 'Remove in-business mark' : 'Mark in business with VEBOSSO'}
+                      {detail.in_business ? 'Remove in-business mark' : `Mark in business with ${label}`}
                     </Text>
                   </>
                 )}
@@ -765,7 +845,7 @@ export function VenuesScreen({ canManage, showBack }: VenuesScreenProps) {
             <View style={styles.inBusinessBanner}>
               <Feather name="check-circle" size={16} color={T.green} style={{ marginTop: 2 }} />
               <Text style={styles.inBusinessText}>
-                In business with VEBOSSO
+                In business with {label}
                 {detail.in_business_by_name || detail.in_business_at ? (
                   <Text style={styles.inBusinessMeta}>
                     {' · marked'}
@@ -810,8 +890,9 @@ export function VenuesScreen({ canManage, showBack }: VenuesScreenProps) {
         <VenueFormSheet
           venue={formFor === 'new' ? null : formFor}
           existing={venues}
-          cities={cities}
-          brands={brands}
+          company={company}
+          cities={allCities}
+          brands={allBrands}
           defaultCityId={formCity}
           defaultBrandId={formBrand}
           onDismiss={() => setFormFor(null)}
@@ -855,8 +936,9 @@ export function VenuesScreen({ canManage, showBack }: VenuesScreenProps) {
 
       {importing ? (
         <VenuesImportSheet
-          cities={cities}
-          brands={brands}
+          company={company}
+          cities={allCities}
+          brands={allBrands}
           existing={venues}
           target={importing.target}
           canAdd={(row) => access.can('add', row)}
@@ -941,6 +1023,24 @@ function PersonBlock({
 const styles = StyleSheet.create({
   searchRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 20, marginBottom: 12 },
   menu: { backgroundColor: T.card, borderRadius: 14 },
+  brands: { flexDirection: 'row', gap: 8, marginHorizontal: 20, marginBottom: 12 },
+  brandBtn: {
+    flex: 1,
+    height: 44,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: T.soft2,
+    backgroundColor: T.card,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  brandDots: { flexDirection: 'row', gap: 3 },
+  brandDot: { width: 8, height: 8, borderRadius: 4 },
+  brandDotOnDark: { borderWidth: 1, borderColor: 'rgba(255,255,255,0.6)' },
+  brandText: { fontFamily: 'Inter_700Bold', fontSize: 14, color: T.inkSoft },
+  brandTextActive: { color: T.white },
   addCityBtn: {
     flexDirection: 'row',
     alignItems: 'center',
