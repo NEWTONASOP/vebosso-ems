@@ -53,19 +53,19 @@ export function WorkStatusCard({
   const reviewer = role === 'manager' ? 'The owner' : 'Your manager';
 
   useEffect(() => {
-    if (todayLog?.status !== 'working' || !todayLog.check_in_time) return;
+    if (todayLog?.status !== 'working' || !todayLog.check_in_time || todayLog.check_out_time) return;
     const interval = setInterval(() => setTick((t) => t + 1), 60000);
     return () => clearInterval(interval);
-  }, [todayLog?.status, todayLog?.check_in_time]);
+  }, [todayLog?.status, todayLog?.check_out_time, todayLog?.check_in_time]);
 
   const elapsed = useMemo(() => {
     if (todayLog?.status !== 'working' || !todayLog.check_in_time) return '';
-    const mins = differenceInMinutes(new Date(), new Date(todayLog.check_in_time));
+    const mins = differenceInMinutes(todayLog.check_out_time ? new Date(todayLog.check_out_time) : new Date(), new Date(todayLog.check_in_time));
     const h = Math.floor(mins / 60);
     const m = mins % 60;
     return `${h.toString().padStart(2, '0')}h ${m.toString().padStart(2, '0')}m`;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [todayLog?.status, todayLog?.check_in_time, tick]);
+  }, [todayLog?.status, todayLog?.check_out_time, todayLog?.check_in_time, tick]);
 
   if (isLoading) return <StatusCardSkeleton />;
 
@@ -169,9 +169,9 @@ export function WorkStatusCard({
       <View style={styles.statusCard}>
         <View style={[styles.stateChip, { backgroundColor: accent.soft }]}>
           <View style={[styles.stateDot, { backgroundColor: accent.color }]} />
-          <Text style={[styles.stateChipText, { color: accent.color }]}>Working</Text>
+          <Text style={[styles.stateChipText, { color: accent.color }]}>{todayLog.check_out_time ? 'Revise checkout' : 'Working'}</Text>
         </View>
-        <Text style={styles.heroLabel}>Elapsed today</Text>
+        <Text style={styles.heroLabel}>{todayLog.check_out_time ? 'Time until first checkout' : 'Elapsed today'}</Text>
         <Text style={styles.heroValue}>{elapsed || '00h 00m'}</Text>
 
         <View style={styles.cardDetailsGroup}>

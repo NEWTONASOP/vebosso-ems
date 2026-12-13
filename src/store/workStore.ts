@@ -588,7 +588,7 @@ export const useWorkStore = create<WorkState>((set, get) => ({
       const { data, error } = await supabase
         .from('work_logs')
         .update({
-          check_out_time: new Date().toISOString(),
+          check_out_time: todayLog.check_out_time ?? new Date().toISOString(),
           day_report: report,
           status: newStatus,
           check_out_photos: uploadedPaths.length > 0 ? uploadedPaths : null,
