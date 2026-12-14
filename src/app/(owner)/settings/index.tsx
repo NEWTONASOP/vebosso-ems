@@ -124,6 +124,15 @@ export default function OwnerSettingsScreen() {
           />
           <View style={styles.separator} />
           <SettingsRow
+            icon="list"
+            iconColor={AppTheme.blue}
+            iconBg={AppTheme.blueSoft}
+            title="Updates"
+            subtitle="New features, improvements and fixes"
+            onPress={() => router.push('/(owner)/settings/updates')}
+          />
+          <View style={styles.separator} />
+          <SettingsRow
             icon="alert-triangle"
             iconColor={AppTheme.coral}
             iconBg={AppTheme.coralSoft}

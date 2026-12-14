@@ -68,3 +68,13 @@ Expo SDK 56 · React Native 0.85 · TypeScript · Supabase. Android APK + web (V
 - Ask before choosing between real alternatives (where to store something, DB vs device); otherwise
   pick the sensible default and say what was chosen.
 - When reporting, say what changed, where, what was verified, and that nothing is committed.
+
+## Owner updates
+
+For each user-visible feature, improvement or bug fix, prepend an entry to
+`src/constants/appUpdates.ts` in the same change. Use a unique short title,
+plain English, and the appropriate kind (New, Improved or Fixed). Keep entries
+newest first without dates. Preserve older entries. Keep this screen owner-only.
+Exclude secrets, customer data and internal billing details.
+For invoice summaries, include only new deliverables since the supplied billing
+baseline. Exclude bug fixes, maintenance and previously billed work.
