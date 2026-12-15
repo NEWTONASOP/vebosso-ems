@@ -2,7 +2,7 @@
   "expo": {
     "name": "VEBOSSO EMS",
     "slug": "vebosso-ems",
-    "version": "2.1.0",
+    "version": "2.1.1",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "vebossoems",
@@ -85,6 +85,7 @@
         }
       ],
       "./plugins/withApkInstaller.js",
+      "./plugins/withNetworkFallback.js",
       "./plugins/withWhatsAppQueries.js",
       "./plugins/withBackupOverride.js",
       [

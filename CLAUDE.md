@@ -73,7 +73,9 @@ Expo SDK 56 · React Native 0.85 · TypeScript · Supabase. Android APK + web (V
 
 For each user-visible feature, improvement or bug fix, prepend an entry to
 `src/constants/appUpdates.ts` in the same change. Use a unique short title,
-plain English, and the appropriate kind (New, Improved or Fixed). Keep entries
+plain English, and the appropriate kind (New, Improved or Fixed). Explain what
+the person can do or will notice in one or two short sentences. Leave out
+implementation details, developer terms and network acronyms. Keep entries
 newest first without dates. Preserve older entries. Keep this screen owner-only.
 Exclude secrets, customer data and internal billing details.
 For invoice summaries, include only new deliverables since the supplied billing

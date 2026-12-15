@@ -279,6 +279,46 @@ export async function relaunchCachedApkInstaller(version: string): Promise<void>
   await launchApkInstaller(fileUri);
 }
 
+// Legacy Expo downloads have a separate client. Only after a connection failure,
+// retry via Expo Fetch, which uses the Android app's OkHttp DNS fallback.
+// Stream into a temporary file so a failed retry cannot be mistaken for an APK.
+async function retryApkOnRouteFailure(
+  url: string, fileUri: string, onProgress?: DownloadProgressCallback,
+) {
+  const { fetch: expoFetch } = await import('expo/fetch');
+  const { File, FileMode } = await import('expo-file-system');
+  const temp = new File(fileUri + '.part');
+  try {
+    const response = await expoFetch(url, { credentials: 'omit' });
+    if (response.status !== 200 || !response.body) throw new Error('APK download failed.');
+    assertSafeDownloadUrl(response.url);
+    const length = Number(response.headers.get('content-length'));
+    const reader = response.body.getReader();
+    temp.create({ overwrite: true });
+    const handle = temp.open(FileMode.WriteOnly);
+    let written = 0;
+    try {
+      while (true) {
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        handle.writeBytes(chunk.value);
+        written += chunk.value.byteLength;
+        if (length > 0) onProgress?.(written / length);
+      }
+    } finally {
+      handle.close();
+      reader.releaseLock();
+    }
+    if (!written || (length > 0 && written !== length)) throw new Error('Incomplete APK download.');
+    temp.move(new File(fileUri));
+  } catch (error) {
+    if (temp.exists) temp.delete();
+    throw error;
+  }
+  onProgress?.(1);
+  return fileUri;
+}
+
 /**
  * Download the APK (reuses cache unless forceRedownload is set)
  */
@@ -315,8 +355,18 @@ export async function downloadApk(
     }
   );
 
-  const result = await downloadTask.downloadAsync();
-  if (!result?.uri) {
+  let result;
+  try {
+    result = await downloadTask.downloadAsync();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (!/unable to resolve host|unknownhostexception|no address associated|no route to host|network is unreachable|failed to connect to|ENETUNREACH|EHOSTUNREACH/i.test(message)) {
+      throw error;
+    }
+    await clearCachedApk(version);
+    return retryApkOnRouteFailure(downloadUrl, fileUri, onProgress);
+  }
+  if (!result?.uri || result.status !== 200) {
     throw new Error('Download failed. Please check your connection and try again.');
   }
 
