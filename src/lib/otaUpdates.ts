@@ -1,65 +1,86 @@
-// ============================================================================
-// VEBOSSO EMS — Over-the-Air (OTA) JS Bundle Updates (Expo Updates)
-// ============================================================================
-// Used by GitHub Actions–built APKs to receive JS/UI updates without reinstall.
-// Failures are non-fatal — the app continues on the embedded bundle.
-// ============================================================================
-
 import { isRunningInExpoGo } from 'expo';
-import { Platform } from 'react-native';
+import * as Updates from 'expo-updates';
+import { useEffect, useRef, useState } from 'react';
+import { Alert, Platform } from 'react-native';
 
-/**
- * Checks Expo's update server for a newer JS bundle, downloads it, and reloads.
- * Returns true if a reload was triggered (callers usually won't run after reload).
- *
- * `onUpdateAvailable` fires once an update is confirmed to exist, before the
- * download starts — `fetchUpdateAsync()` is the step that can take a few
- * seconds, and a caller can use this moment to swap a frozen splash screen
- * for something that says "Updating…" instead of just looking hung.
- *
- * The splash waits at most `waitMs` for the server to answer. On slow mobile
- * data the check alone took seconds and the app sat on the logo; past that,
- * the app opens and a found update downloads quietly for the next start.
- */
-export async function applyOtaUpdateIfAvailable(
-  onUpdateAvailable?: () => void,
-  waitMs = 1500
-): Promise<boolean> {
-  if (__DEV__ || isRunningInExpoGo() || Platform.OS === 'web') {
-    return false;
-  }
+const enabled = !__DEV__ && Platform.OS !== 'web' && !isRunningInExpoGo() && Updates.isEnabled;
+const CHECK_MS = 6000;
+const DOWNLOAD_MS = 30000;
 
-  try {
-    const Updates = await import('expo-updates');
+function offerRestart() {
+  Alert.alert('Update available', 'Restart to use the downloaded update. Save any unfinished work first.', [
+    { text: 'Later', style: 'cancel' },
+    {
+      text: 'Restart now',
+      onPress: () => {
+        void Updates.reloadAsync().catch(() =>
+          Alert.alert('Restart needed', 'Close and reopen the app to finish updating.')
+        );
+      },
+    },
+  ]);
+}
 
-    if (!Updates.isEnabled) {
-      return false;
+// The APK checks automatically on launch. Follow its progress instead of racing it
+// with a second request. Once the app opens, never interrupt work with a reload.
+export function useStartupUpdate() {
+  const {
+    isStartupProcedureRunning, isChecking, isDownloading, isUpdatePending,
+    isUpdateAvailable, checkError, downloadError, lastCheckForUpdateTimeSinceRestart,
+    downloadedUpdate, currentlyRunning,
+  } = Updates.useUpdates();
+  const [blocking, setBlocking] = useState(enabled);
+  const [fetching, setFetching] = useState(false);
+  const started = useRef(false);
+  const handled = useRef(false);
+  const alreadyRunning = !!downloadedUpdate?.updateId && downloadedUpdate.updateId === currentlyRunning.updateId;
+  const downloading = fetching || isDownloading || isUpdateAvailable || isUpdatePending;
+
+  useEffect(() => {
+    if (!blocking) return;
+    const timer = setTimeout(() => setBlocking(false), downloading ? DOWNLOAD_MS : CHECK_MS);
+    return () => clearTimeout(timer);
+  }, [blocking, downloading]);
+
+  useEffect(() => {
+    if (!enabled || handled.current) return;
+    if (isUpdatePending) {
+      handled.current = true;
+      if (alreadyRunning) return;
+      if (blocking) {
+        void Updates.reloadAsync().catch(() => setBlocking(false));
+      } else {
+        offerRestart();
+      }
+      return;
     }
 
-    const check = Updates.checkForUpdateAsync();
-    const result = await Promise.race([
-      check,
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), waitMs)),
-    ]);
-    if (result === null) {
-      // Slow answer: don't hold the app. Fetch in the background — Expo uses
-      // a downloaded update the next time the app starts.
-      void check
-        .then((late) => (late.isAvailable ? Updates.fetchUpdateAsync() : null))
-        .catch(() => {});
+    if (isStartupProcedureRunning || isChecking || isDownloading || started.current) return;
+    started.current = true;
+    // Fallback for launches without an automatic check or with an unfetched update.
+    async function check() {
+      if (checkError || downloadError || (lastCheckForUpdateTimeSinceRestart && !isUpdateAvailable)) {
+        return false;
+      }
+      try {
+        if (isUpdateAvailable || (await Updates.checkForUpdateAsync()).isAvailable) {
+          setFetching(true);
+          const result = await Updates.fetchUpdateAsync();
+          // Expo emits isUpdatePending for both native and manual downloads.
+          if (result.isNew || result.isRollBackToEmbedded) return true;
+        }
+      } catch {
+        // Keep the installed version usable when Expo cannot be reached.
+      }
       return false;
     }
-    if (!result.isAvailable) {
-      return false;
-    }
+    void check().then(ready => {
+      if (!ready) setBlocking(false);
+    });
+  }, [blocking, isUpdatePending, alreadyRunning,
+    isStartupProcedureRunning, isChecking, isDownloading, checkError, downloadError,
+    lastCheckForUpdateTimeSinceRestart, isUpdateAvailable]);
 
-    onUpdateAvailable?.();
-
-    await Updates.fetchUpdateAsync();
-    await Updates.reloadAsync();
-    return true;
-  } catch (error) {
-    if (__DEV__) console.warn('OTA update check failed (using embedded bundle):', error);
-    return false;
-  }
+  if (!blocking || (isUpdatePending && alreadyRunning)) return null;
+  return downloading ? 'Updating\u2026' : 'Checking for updates\u2026';
 }

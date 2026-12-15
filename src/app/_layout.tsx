@@ -6,7 +6,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { Stack, useRootNavigationState, useRouter, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { AppState, Platform, StyleSheet } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { configureFonts, MD3LightTheme, PaperProvider } from 'react-native-paper';
@@ -16,6 +16,7 @@ import { ErrorBoundary } from '../components/ErrorBoundary';
 import { FieldChainScope } from '../components/FieldChain';
 import { LoadingScreen } from '../components/LoadingScreen';
 import { OfflineBanner } from '../components/OfflineBanner';
+import { useStartupUpdate } from '../lib/otaUpdates';
 import { UpdateChecker } from '../components/UpdateChecker';
 import { WebNotificationGate } from '../components/WebNotificationGate';
 import { PaperThemeColors } from '../constants/colors';
@@ -260,11 +261,7 @@ export default function RootLayout() {
     Inter_700Bold,
     Inter_800ExtraBold,
   });
-  // True only for the brief window between "an OTA update was found" and the
-  // reload it triggers — the native splash gets hidden right when this flips
-  // on, since fetchUpdateAsync() is the step that can take a few seconds and a
-  // frozen splash with no explanation looks like the app has hung.
-  const [isApplyingOtaUpdate, setIsApplyingOtaUpdate] = useState(false);
+  const updateLabel = useStartupUpdate();
 
   useEffect(() => {
     initialize();
@@ -286,33 +283,7 @@ export default function RootLayout() {
   }, []);
 
   useEffect(() => {
-    if (!fontsLoaded) return;
-
-    let cancelled = false;
-
-    const prepareApp = async () => {
-      try {
-        const { applyOtaUpdateIfAvailable } = await import('../lib/otaUpdates');
-        const reloaded = await applyOtaUpdateIfAvailable(() => {
-          if (cancelled) return;
-          setIsApplyingOtaUpdate(true);
-          SplashScreen.hideAsync();
-        });
-        if (reloaded || cancelled) return;
-      } catch (error) {
-        if (__DEV__) console.warn('OTA bootstrap failed:', error);
-      }
-
-      if (!cancelled) {
-        SplashScreen.hideAsync();
-      }
-    };
-
-    prepareApp();
-
-    return () => {
-      cancelled = true;
-    };
+    if (fontsLoaded) void SplashScreen.hideAsync();
   }, [fontsLoaded]);
 
   if (!fontsLoaded) {
@@ -329,12 +300,8 @@ export default function RootLayout() {
               icon: props => <MaterialCommunityIcons {...props} />,
             }}
           >
-            {isApplyingOtaUpdate ? (
-              // The app reloads out from under this the moment the update
-              // finishes downloading — nothing here needs its own way to
-              // dismiss it. Skips AuthGuard/UpdateChecker/the route stack
-              // entirely so nothing else tries to run mid-update.
-              <LoadingScreen label="Updating…" />
+            {updateLabel ? (
+              <LoadingScreen label={updateLabel} />
             ) : (
               <>
                 <StatusBar style="dark" />

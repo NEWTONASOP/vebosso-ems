@@ -1,5 +1,6 @@
 // Newest first. Keep the owner feed date-free and include fixes as well as features.
 export const appUpdates: { title: string; detail: string; kind: 'New' | 'Improved' | 'Fixed' }[] = [
+  { kind: 'Improved', title: "Updates at startup", detail: "The app checks for updates when it opens. If a download finishes after you start working, you can restart now or later." },
   { kind: 'New', title: "Updates in Settings", detail: "Owners can browse and search app changes, including fixes and improvements." },
   { kind: 'Improved', title: "Personal attendance for managers", detail: "Managers now see their own calendar, daily timeline, remarks and hours in History, just like members." },
   { kind: 'Fixed', title: "Hours after a rejected submission", detail: "Working time runs from the first check-in to the first checkout. Resubmitting a plan or report no longer resets the timer or extends the day. The timeline keeps each submission." },
