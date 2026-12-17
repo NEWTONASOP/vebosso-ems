@@ -38,9 +38,9 @@ import { useFieldChain } from '../lib/useFieldChain';
 import { ImageViewerModal } from './ImageViewerModal';
 import { PaperOutlinedField } from './PaperOutlinedField';
 import { SheetFrame } from './SheetFrame';
-import { NO_VOICE_CHANGE, saveVoiceDraft, VoiceDraft } from '../lib/voice';
+import { saveVoiceDraft } from '../lib/voice';
 import { VoiceNote } from './VoiceNote';
-import { VoiceNoteField } from './VoiceNoteField';
+import { useVoiceDraft, VoiceNoteField } from './VoiceNoteField';
 
 const KEY = (d: Date) => format(d, 'yyyy-MM-dd');
 
@@ -82,7 +82,7 @@ export function AccountTxnSheet({
   const [uploading, setUploading] = useState(false);
   const [enlarged, setEnlarged] = useState<string | null>(null);
   // Voice note: recorded here, uploaded on Save.
-  const [voice, setVoice] = useState<VoiceDraft>(NO_VOICE_CHANGE);
+  const voice = useVoiceDraft();
   // An existing entry opens to read; Edit switches to the form.
   const [viewing, setViewing] = useState(!!txn);
   // Uploaded in this sheet but not saved yet — removed if the sheet closes.
@@ -161,8 +161,14 @@ export function AccountTxnSheet({
       // Sent only when changed, so entries save as before until 076 is applied.
       ...(chosen !== (txn?.category ?? null) ? { category: chosen } : {}),
     };
+    if (saving) return;
     setSaving(true);
-    const v = await saveVoiceDraft('account', accountId, voice, txn?.voice_path);
+    const draft = await voice.finish();
+    if (!draft) {
+      setSaving(false);
+      return setError('Could not keep the recording. Please record again.');
+    }
+    const v = await saveVoiceDraft('account', accountId, draft, txn?.voice_path);
     if (!v.success) {
       setSaving(false);
       return setError(`The voice note didn't upload: ${v.error}`);
@@ -435,7 +441,7 @@ export function AccountTxnSheet({
       </View>
 
       <Text style={styles.label}>Voice note <Text style={styles.optional}>(optional)</Text></Text>
-      <VoiceNoteField savedPath={txn?.voice_path} savedMs={txn?.voice_ms} draft={voice} onDraft={setVoice} />
+      <VoiceNoteField savedPath={txn?.voice_path} savedMs={txn?.voice_ms} voice={voice} saving={saving} />
       </>
       )}
 

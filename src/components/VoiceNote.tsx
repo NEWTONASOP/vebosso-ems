@@ -22,6 +22,12 @@ import { clipTime, signVoiceNote, VOICE_MAX_MS, VOICE_RECORDING, VoiceClip } fro
 
 // ----------------------------------------------------------------------------
 
+const playbackMode = () => setAudioModeAsync({
+  allowsRecording: false,
+  playsInSilentMode: true,
+  shouldRouteThroughEarpiece: false,
+});
+
 export function useVoiceRecorder() {
   const recorder = useAudioRecorder(VOICE_RECORDING);
   const state = useAudioRecorderState(recorder, 200);
@@ -34,8 +40,12 @@ export function useVoiceRecorder() {
     limitTimer.current = null;
   };
 
-  // Don't leave the timer running if the screen closes mid-recording.
-  useEffect(() => clearLimit, []);
+  // The native recorder is released by expo-audio on unmount.
+  const usingMic = useRef(false);
+  useEffect(() => () => {
+    clearLimit();
+    if (usingMic.current) void playbackMode().catch(() => {});
+  }, []);
 
   /** @param onLimit called when the recording reaches VOICE_MAX_MS. */
   const start = async (onLimit?: () => void) => {
@@ -46,6 +56,7 @@ export function useVoiceRecorder() {
         setError('Allow the microphone to record a voice message');
         return false;
       }
+      usingMic.current = true;
       await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
       await recorder.prepareToRecordAsync();
       recorder.record();
@@ -54,6 +65,8 @@ export function useVoiceRecorder() {
       if (onLimit) limitTimer.current = setTimeout(onLimit, VOICE_MAX_MS);
       return true;
     } catch {
+      usingMic.current = false;
+      await playbackMode().catch(() => {});
       setError('Could not start recording');
       return false;
     }
@@ -72,13 +85,16 @@ export function useVoiceRecorder() {
     }
     try {
       await recorder.stop();
+      const uri = recorder.uri;
+      return uri && durationMs >= 700 ? { uri, durationMs: Math.round(durationMs) } : null;
     } catch {
-      // already stopped
+      setError('Could not finish recording. Please try again.');
+      return null;
+    } finally {
+      usingMic.current = false;
+      await playbackMode().catch(() => {});
+      setRecording(false);
     }
-    setRecording(false);
-    await setAudioModeAsync({ allowsRecording: false }).catch(() => {});
-    const uri = recorder.uri;
-    return uri && durationMs >= 700 ? { uri, durationMs } : null;
   };
 
   return {
@@ -128,7 +144,7 @@ export function RecordingBar({
 
 // ----------------------------------------------------------------------------
 
-type VoiceNoteProps = { path: string; durationMs?: number | null; dark?: boolean };
+type VoiceNoteProps = { path: string; preview?: boolean; durationMs?: number | null; dark?: boolean };
 
 /**
  * Plays a stored voice note. `dark` for use on a dark background.
@@ -136,72 +152,107 @@ type VoiceNoteProps = { path: string; durationMs?: number | null; dark?: boolean
  * otherwise sign, download and hold a player for every one of them on open.
  */
 export function VoiceNote(props: VoiceNoteProps) {
-  const [started, setStarted] = useState(false);
-  if (started) return <VoiceNotePlayer {...props} />;
+  // A newly saved replacement must not inherit the old player's URL or play state.
+  return <VoiceNoteControl key={props.path} {...props} />;
+}
+
+function VoiceNoteControl(props: VoiceNoteProps) {
+  const [attempt, setAttempt] = useState(0);
+  if (attempt) {
+    if (props.preview) {
+      return <LoadedNote key={attempt} {...props} url={props.path} retry={() => setAttempt(n => n + 1)} />;
+    }
+    return <VoiceNotePlayer key={attempt} {...props} retry={() => setAttempt(n => n + 1)} />;
+  }
   return (
-    <NoteView
-      dark={props.dark}
-      icon="play"
-      onPress={() => setStarted(true)}
-      progress={0}
-      timeMs={props.durationMs ?? null}
-    />
+    <NoteView dark={props.dark} icon="play" onPress={() => setAttempt(1)}
+      progress={0} timeMs={props.durationMs ?? null} />
   );
 }
 
-/** Mounted on the first tap: signs the link, loads the clip and plays it. */
-function VoiceNotePlayer({ path, durationMs, dark }: VoiceNoteProps) {
+type PlaybackProps = VoiceNoteProps & { retry: () => void };
+
+function VoiceNotePlayer(props: PlaybackProps) {
   const [url, setUrl] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
-  const autoPlayed = useRef(false);
-
+  const { path } = props;
   useEffect(() => {
     let active = true;
-    signVoiceNote(path).then((u) => {
+    const timer = setTimeout(() => {
+      active = false;
+      setFailed(true);
+    }, 15000);
+    void signVoiceNote(path).catch(() => null).then(link => {
+      clearTimeout(timer);
       if (!active) return;
-      if (u) setUrl(u);
+      if (link) setUrl(link);
       else setFailed(true);
     });
     return () => {
       active = false;
+      clearTimeout(timer);
     };
   }, [path]);
 
-  const player = useAudioPlayer(url ? { uri: url } : null);
+  if (url) return <LoadedNote {...props} url={url} />;
+  return (
+    <NoteView dark={props.dark} icon={failed ? 'alert' : 'loading'} disabled={!failed}
+      onPress={props.retry} progress={0} timeMs={props.durationMs ?? null} />
+  );
+}
+
+// Create the player with a real source. Queue the first tap immediately so a
+// missed "loaded" event cannot leave the player waiting forever.
+function LoadedNote({ url, durationMs, dark, retry }: PlaybackProps & { url: string }) {
+  const player = useAudioPlayer({ uri: url });
   const status = useAudioPlayerStatus(player);
-  const ready = !!url && status.isLoaded;
+  const [failed, setFailed] = useState(false);
 
-  // The tap that mounted this was a "play": start as soon as it has loaded.
   useEffect(() => {
-    if (ready && !autoPlayed.current) {
-      autoPlayed.current = true;
-      player.play();
-    }
-  }, [ready, player]);
+    let active = true;
+    void playbackMode().then(() => {
+      if (active) player.play();
+    }).catch(() => {
+      if (active) setFailed(true);
+    });
+    return () => { active = false; };
+  }, [player]);
 
-  // Back to the start once it has played through.
+  useEffect(() => {
+    if (status.isLoaded || failed || status.error) return;
+    const timer = setTimeout(() => {
+      player.pause();
+      setFailed(true);
+    }, 15000);
+    return () => clearTimeout(timer);
+  }, [player, status.isLoaded, status.error, failed]);
+
   useEffect(() => {
     if (status.didJustFinish) {
       player.pause();
-      void player.seekTo(0);
+      void player.seekTo(0).catch(() => setFailed(true));
     }
   }, [status.didJustFinish, player]);
 
   const totalMs = status.duration > 0 ? status.duration * 1000 : durationMs ?? 0;
   const progress = totalMs ? Math.min(1, (status.currentTime * 1000) / totalMs) : 0;
-
+  const problem = failed || !!status.error;
   const toggle = () => {
-    if (!ready) return;
-    if (status.playing) player.pause();
-    else player.play();
+    if (problem) return retry();
+    try {
+      if (status.playing) player.pause();
+      else player.play();
+    } catch {
+      setFailed(true);
+    }
   };
 
   return (
     <NoteView
       dark={dark}
-      icon={failed ? 'alert' : !ready ? 'loading' : status.playing ? 'pause' : 'play'}
+      icon={problem ? 'alert' : !status.isLoaded ? 'loading' : status.playing ? 'pause' : 'play'}
       onPress={toggle}
-      disabled={!ready}
+      disabled={!problem && !status.isLoaded}
       progress={progress}
       timeMs={status.playing || status.currentTime > 0 ? status.currentTime * 1000 : totalMs}
     />
@@ -233,10 +284,10 @@ function NoteView({
         style={[styles.play, { backgroundColor: dark ? 'rgba(255,255,255,0.18)' : T.soft }]}
         disabled={disabled}
         accessibilityRole="button"
-        accessibilityLabel={icon === 'pause' ? 'Pause voice message' : 'Play voice message'}
+        accessibilityLabel={icon === 'alert' ? 'Retry voice message' : icon === 'pause' ? 'Pause voice message' : 'Play voice message'}
       >
         {icon === 'alert' ? (
-          <Feather name="alert-circle" size={16} color={ink} />
+          <Feather name="refresh-cw" size={16} color={ink} />
         ) : icon === 'loading' ? (
           <ActivityIndicator size="small" color={ink} />
         ) : (

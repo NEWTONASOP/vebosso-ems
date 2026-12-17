@@ -12,11 +12,10 @@ import { Text } from 'react-native-paper';
 import { AppTheme as T } from '../constants/theme';
 import { Alert } from '../lib/alert';
 import { addLead, contactName, deleteLabel, deleteLead, joinPhones, leadDate, leadPhones, markLeadsTouched, setLeadLabel, setLeadVoice, updateLead } from '../lib/leads';
-import { clipTime, removeVoiceNote, uploadVoiceNote, VoiceClip } from '../lib/voice';
+import { removeVoiceNote, uploadVoiceNote } from '../lib/voice';
 import { useAuthStore } from '../store/authStore';
-import { RecordingBar, useVoiceRecorder, VoiceNote } from './VoiceNote';
-// Loaded on first use: the spreadsheet code is big and slowed down app start.
-const leadsFile = () => import('../lib/leadsFile');
+import { useVoiceDraft, VoiceNoteField } from './VoiceNoteField';
+import { VoiceNote } from './VoiceNote';
 import { telUrl, whatsappUrl } from '../lib/venues';
 import { useMyAccess } from '../lib/accessRules';
 import { Lead, LeadBanquet, LeadInput, LeadLabel } from '../types/database';
@@ -24,6 +23,9 @@ import { LeadLabelPicker } from './LeadLabelPicker';
 import { DateField } from './DateTimeFields';
 import { PaperOutlinedField } from './PaperOutlinedField';
 import { SheetFrame } from './SheetFrame';
+
+// Loaded on first use: the spreadsheet code is big and slowed down app start.
+const leadsFile = () => import('../lib/leadsFile');
 
 const WHATSAPP_GREEN = '#1FA855';
 
@@ -82,10 +84,7 @@ export function LeadSheet({
   const canEdit = !lead || access.can('edit', facts);
   const canDelete = !!lead && access.can('delete', facts);
   // Voice note with the remarks (054): the saved one, a new recording, or removed.
-  const recorder = useVoiceRecorder();
-  const [newClip, setNewClip] = useState<VoiceClip | null>(null);
-  const [voiceRemoved, setVoiceRemoved] = useState(false);
-  const savedVoice = voiceRemoved ? null : lead?.remarks_voice_path ?? null;
+  const voice = useVoiceDraft();
 
   const setPhone = (i: number, v: string) => {
     setPhones((list) => list.map((p, j) => (j === i ? v : p)));
@@ -105,7 +104,14 @@ export function LeadSheet({
       return setError('Add a name or a contact number');
     }
     const input = { ...form, contact: contact || null };
+    if (saving) return;
     setSaving(true);
+    const draft = await voice.finish();
+    if (!draft || (draft.clip && !me?.id)) {
+      setSaving(false);
+      return setError('Could not keep the recording. Please record again.');
+    }
+    const { clip: newClip, removed: voiceRemoved } = draft;
     const res = lead ? await updateLead(lead.id, input) : await addLead(input);
     if (!res.success) {
       setSaving(false);
@@ -424,49 +430,7 @@ export function LeadSheet({
       </View>
       <PaperOutlinedField label="Notes" value={form.remarks ?? ''} onChangeText={set('remarks')} multiline maxLength={2000} style={{ marginTop: 10 }} />
       <View style={{ marginTop: 8 }}>
-        {recorder.recording ? (
-          <RecordingBar
-            durationMs={recorder.durationMs}
-            onCancel={() => void recorder.cancel()}
-            onSend={async () => {
-              const clip = await recorder.stop();
-              if (clip) setNewClip(clip);
-            }}
-          />
-        ) : newClip ? (
-          <View style={styles.voiceRow}>
-            <Feather name="mic" size={15} color={T.ink} />
-            <Text style={styles.voiceText}>New voice note · {clipTime(newClip.durationMs)} · saved with the lead</Text>
-            <Pressable onPress={() => setNewClip(null)} hitSlop={8} accessibilityLabel="Discard the new voice note">
-              <Feather name="x" size={16} color={T.inkSoft} />
-            </Pressable>
-          </View>
-        ) : savedVoice ? (
-          <View style={styles.voiceRow}>
-            <View style={{ flex: 1 }}>
-              <VoiceNote path={savedVoice} durationMs={lead?.remarks_voice_ms} />
-            </View>
-            <Pressable onPress={() => setVoiceRemoved(true)} hitSlop={8} accessibilityLabel="Remove the voice note">
-              <Feather name="trash-2" size={16} color={T.coral} />
-            </Pressable>
-          </View>
-        ) : (
-          <Pressable
-            style={styles.recordBtn}
-            // At the length limit, what was recorded is kept.
-            onPress={() =>
-              void recorder.start(async () => {
-                const clip = await recorder.stop();
-                if (clip) setNewClip(clip);
-              })
-            }
-            accessibilityRole="button"
-          >
-            <Feather name="mic" size={14} color={T.ink} />
-            <Text style={styles.recordText}>{lead?.remarks_voice_path ? 'Record a new voice note' : 'Add a voice note'}</Text>
-          </Pressable>
-        )}
-        {recorder.error ? <Text style={styles.error}>{recorder.error}</Text> : null}
+        <VoiceNoteField savedPath={lead?.remarks_voice_path} savedMs={lead?.remarks_voice_ms} voice={voice} saving={saving} />
       </View>
     </SheetFrame>
   );
@@ -475,19 +439,6 @@ export function LeadSheet({
 const styles = StyleSheet.create({
   label: { fontFamily: 'Inter_600SemiBold', fontSize: 13, color: T.inkSoft, marginBottom: 6, marginTop: 12 },
   viewValue: { fontFamily: 'Inter_500Medium', fontSize: 16, color: T.ink },
-  voiceRow: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: T.soft, borderRadius: 14, padding: 10 },
-  voiceText: { flex: 1, fontFamily: 'Inter_500Medium', fontSize: 13, color: T.ink },
-  recordBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    alignSelf: 'flex-start',
-    height: 36,
-    paddingHorizontal: 14,
-    borderRadius: 999,
-    backgroundColor: T.soft,
-  },
-  recordText: { fontFamily: 'Inter_600SemiBold', fontSize: 13, color: T.ink },
   addedBy: { fontFamily: 'Inter_400Regular', fontSize: 12.5, color: T.mute, marginTop: 18 },
   contactActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
   phoneLine: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 4 },

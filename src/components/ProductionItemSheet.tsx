@@ -17,14 +17,14 @@ import { AppTheme as T } from '../constants/theme';
 import { Alert } from '../lib/alert';
 import { PRODUCTION_IMAGE_PRESET, uploadBillVideo, uploadImage, videoLength, videoThumb } from '../lib/cloudinary';
 import { addProductionItem, categoryPath, categoryTree, deleteProductionItem, UNIT_SHORT, UNITS, updateProductionItem } from '../lib/production';
-import { NO_VOICE_CHANGE, saveVoiceDraft, VoiceDraft } from '../lib/voice';
+import { saveVoiceDraft } from '../lib/voice';
 import { useAuthStore } from '../store/authStore';
 import { BillVideo, CloudImage, ProductionCategory, ProductionItem, StockUnit } from '../types/database';
 import { ImageViewerModal } from './ImageViewerModal';
 import { PaperOutlinedField } from './PaperOutlinedField';
 import { SheetFrame } from './SheetFrame';
 import { VideoPlayerModal } from './VideoPlayerModal';
-import { VoiceNoteField } from './VoiceNoteField';
+import { useVoiceDraft, VoiceNoteField } from './VoiceNoteField';
 
 type Kind = 'photo' | 'video';
 
@@ -56,7 +56,7 @@ export function ProductionItemSheet({
   const [unit, setUnit] = useState<StockUnit>(item?.unit ?? 'pcs');
   const [unitOpen, setUnitOpen] = useState(false);
   // Voice note: recorded here, uploaded on Save.
-  const [voice, setVoice] = useState<VoiceDraft>(NO_VOICE_CHANGE);
+  const voice = useVoiceDraft();
   // Showing the "Move to…" list instead of the form.
   const [moving, setMoving] = useState(false);
   const [busy, setBusy] = useState<{ kind: Kind; text: string } | null>(null);
@@ -124,8 +124,14 @@ export function ProductionItemSheet({
     if (!name.trim()) return setError('Enter a name');
     const count = stock.trim() === '' ? 0 : Number(stock.trim());
     if (!Number.isInteger(count) || count < 0) return setError('Stock must be a whole number, 0 or more');
+    if (saving) return;
     setSaving(true);
-    const v = myId ? await saveVoiceDraft('stock', myId, voice, item?.voice_path) : { success: true as const, data: undefined };
+    const draft = await voice.finish();
+    if (!draft || ((draft.clip || draft.removed) && !myId)) {
+      setSaving(false);
+      return setError('Could not keep the recording. Please record again.');
+    }
+    const v = myId ? await saveVoiceDraft('stock', myId, draft, item?.voice_path) : { success: true as const, data: undefined };
     if (!v.success) {
       setSaving(false);
       return setError(`The voice note didn't upload: ${v.error}`);
@@ -323,11 +329,11 @@ export function ProductionItemSheet({
       </View>
 
       <View style={styles.voice}>
-        <VoiceNoteField savedPath={item?.voice_path} savedMs={item?.voice_ms} draft={voice} onDraft={setVoice} />
+        <VoiceNoteField savedPath={item?.voice_path} savedMs={item?.voice_ms} voice={voice} saving={saving} />
       </View>
 
       {item ? (
-        <Pressable onPress={() => setMoving(true)} style={styles.moveBtn} accessibilityRole="button">
+        <Pressable disabled={saving || voice.recorder.recording} onPress={() => setMoving(true)} style={styles.moveBtn} accessibilityRole="button">
           <Feather name="corner-up-right" size={15} color={T.ink} />
           <Text style={styles.moveBtnText}>Move to…</Text>
         </Pressable>

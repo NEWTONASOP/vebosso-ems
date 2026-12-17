@@ -1,5 +1,7 @@
 // Newest first. Keep the owner feed date-free and include fixes as well as features.
 export const appUpdates: { title: string; detail: string; kind: 'New' | 'Improved' | 'Fixed' }[] = [
+  { kind: 'Fixed', title: "Play voice notes after recording", detail: "Listen to a new voice note without reopening the app. If it doesn't load, tap the retry arrow." },
+  { kind: 'Improved', title: "Save while recording", detail: "In Production, Accounts and Leads, tap Save or Add while speaking. The app stops recording and saves the note with your entry." },
   { kind: 'Improved', title: "Connection help on Android", detail: "If the app can't connect during sign-in or an app download, it can try another way to connect automatically. You don't need to change any settings." },
   { kind: 'Improved', title: "Updates when you open the app", detail: "The app checks for updates when you open it. If an update is ready while you're working, you can restart now or later." },
   { kind: 'New', title: "What's new in the app", detail: "Open Settings and tap Updates to see what's new or fixed. Search for a feature like Bills to see its changes." },
