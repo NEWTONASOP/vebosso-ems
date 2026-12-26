@@ -1179,7 +1179,7 @@ export default function BillEditorScreen() {
                   </>
                 )}
               </Pressable>
-              <Text style={styles.videosLabel}>Added after the bill's pages when you share or WhatsApp it</Text>
+              <Text style={styles.videosLabel}>Added after the bill’s pages when you share or WhatsApp it</Text>
             </Section>
           ) : null}
 
@@ -1253,7 +1253,16 @@ export default function BillEditorScreen() {
           onDismiss={() => setPicker(null)}
           onConfirm={({ date }) => {
             setPicker(null);
-            if (date) set('function_date', format(date, 'yyyy-MM-dd'));
+            if (!date) return;
+            const day = format(date, 'yyyy-MM-dd');
+            if (form.kind !== 'estimate' && day < format(new Date(), 'yyyy-MM-dd') && day !== form.function_date) {
+              Alert.alert('Use a past event date?', `${format(date, 'd MMMM yyyy')} has already passed. The app may mark this booking as Completed automatically.`, [
+                { text: 'Cancel', style: 'cancel' },
+                { text: 'Use date', onPress: () => set('function_date', day) },
+              ]);
+            } else {
+              set('function_date', day);
+            }
           }}
           label="Date of function"
           saveLabel="Done"

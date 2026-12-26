@@ -62,7 +62,9 @@ export function BillHistorySheet({
               <Feather name={e.action === 'created' ? 'plus-circle' : 'edit-2'} size={14} color={T.inkSoft} />
               <Text style={styles.who} numberOfLines={1}>
                 {e.edited_by_name || 'Someone'}
-                <Text style={styles.did}>{e.action === 'created' ? ' created it' : ' edited it'}</Text>
+                {e.edited_by_name !== 'Auto-completed after the event' && (
+                  <Text style={styles.did}>{e.action === 'created' ? ' created it' : ' edited it'}</Text>
+                )}
               </Text>
             </View>
             <Text style={styles.when}>{format(new Date(e.edited_at), 'd MMM yyyy, h:mm a')}</Text>
