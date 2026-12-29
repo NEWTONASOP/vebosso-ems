@@ -1,5 +1,6 @@
 // Newest first. Keep the owner feed date-free and include fixes as well as features.
 export const appUpdates: { title: string; detail: string; kind: 'New' | 'Improved' | 'Fixed' }[] = [
+  { kind: 'Fixed', title: "Sign out one device", detail: "Choose a phone or browser to sign it out without interrupting other devices. Resetting a password signs out all previous logins for that person." },
   { kind: 'Fixed', title: "Correcting event dates", detail: "The app asks before you use a past date. If it marked a booking Completed automatically, moving the event to a future date puts it back in Pending. The creator’s name stays in the bill history." },
   { kind: 'Fixed', title: "Play voice notes after recording", detail: "Listen to a new voice note without reopening the app. If it doesn't load, tap the retry arrow." },
   { kind: 'Improved', title: "Save while recording", detail: "In Production, Accounts and Leads, tap Save or Add while speaking. The app stops recording and saves the note with your entry." },

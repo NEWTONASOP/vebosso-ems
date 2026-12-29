@@ -933,6 +933,11 @@ export interface Database {
         Insert: LeaveRequestInsert;
         Update: Partial<LeaveRequest>;
       };
+      login_devices: {
+        Row: { id: string; user_id: string; live_id: string | null; device_name: string };
+        Insert: never;
+        Update: never;
+      };
       sessions: {
         Row: Session;
         Insert: Omit<Session, 'id' | 'created_at'>;

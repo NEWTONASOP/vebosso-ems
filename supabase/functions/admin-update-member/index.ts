@@ -59,13 +59,16 @@ serve(async (req) => {
       return errorResponse('Invalid or expired token. Please sign in again.', 401, 'AUTH_INVALID');
     }
 
+    const { data: live } = await userClient.rpc('login_is_live');
+    if (live !== true) return errorResponse('Please sign in again.', 401, 'AUTH_INVALID');
+
     const { data: callerProfile } = await userClient
       .from('profiles')
-      .select('role')
+      .select('role, is_active')
       .eq('id', user.id)
       .single();
 
-    if (callerProfile?.role !== 'owner') {
+    if (callerProfile?.role !== 'owner' || !callerProfile.is_active) {
       return errorResponse('Only owners can perform admin updates on members', 403, 'FORBIDDEN');
     }
 
@@ -84,7 +87,7 @@ serve(async (req) => {
     }
 
     // Prevent owners from deleting or editing themselves
-    if (user_id === user.id) {
+    if (typeof user_id !== 'string' || !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(user_id) || user_id.toLowerCase() === user.id) {
       return errorResponse('You cannot modify or delete your own account via this API', 400, 'SELF_MODIFICATION');
     }
 
@@ -106,6 +109,12 @@ serve(async (req) => {
         console.error('Password update error:', updateError);
         return errorResponse('Failed to update member password: ' + updateError.message, 500, 'PASSWORD_UPDATE_FAILED');
       }
+
+      // Admin password updates revoke all prior Auth sessions atomically.
+      // FK updates notify the app. Do not revoke a new sign-in after the reset.
+      const { error: trackingError } = await adminClient.from('sessions')
+        .update({ is_active: false }).eq('user_id', user_id).eq('is_active', true);
+      if (trackingError) console.warn('Could not clear legacy session list');
 
       // Send notification to user about password change
       try {

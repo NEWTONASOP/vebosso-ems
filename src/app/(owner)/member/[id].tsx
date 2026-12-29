@@ -33,7 +33,6 @@ import { parseFunctionError, parseSupabaseError } from '../../../lib/errors';
 import { supabase } from '../../../lib/supabase';
 import { getDownloadUrl } from '../../../lib/versionCheck';
 import { useKeyboardOverlap } from '../../../lib/useKeyboardHeight';
-import { useAuthStore } from '../../../store/authStore';
 import { useShallow } from 'zustand/react/shallow';
 import { useWorkStore } from '../../../store/workStore';
 import { Profile } from '../../../types/database';
@@ -46,10 +45,13 @@ interface SessionInfo {
 }
 
 export default function MemberProfileManagementScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  return <MemberEditor key={id} memberId={id} />;
+}
+
+function MemberEditor({ memberId }: { memberId: string }) {
   const router = useRouter();
-  const { id: memberId } = useLocalSearchParams<{ id: string }>();
   const { ref: keyboardRef, overlap: keyboardInset } = useKeyboardOverlap();
-  const { profile: currentOwner } = useAuthStore(useShallow((s) => ({ profile: s.profile })));
   const { teamMembers, fetchTeamMembers } = useWorkStore(useShallow((s) => ({ teamMembers: s.teamMembers, fetchTeamMembers: s.fetchTeamMembers })));
 
   // Profile data state
@@ -106,12 +108,7 @@ export default function MemberProfileManagementScreen() {
       setMustChangePassword(profile.must_change_password);
 
       // 2. Fetch active sessions
-      const { data: sessionData, error: sessionError } = await supabase
-        .from('sessions')
-        .select('id, device_info, last_active, is_active')
-        .eq('user_id', memberId)
-        .eq('is_active', true)
-        .order('last_active', { ascending: false });
+      const { data: sessionData, error: sessionError } = await supabase.rpc('list_login_devices', { member_id: memberId });
 
       if (sessionError) throw sessionError;
       setSessions((sessionData || []) as SessionInfo[]);
@@ -122,21 +119,10 @@ export default function MemberProfileManagementScreen() {
     }
   }, [memberId]);
 
-  // Expo Router reuses member/[id] when switching members — reset action UI state
   useEffect(() => {
-    setIsDeleting(false);
-    setIsSaving(false);
-    setIsUpdatingPassword(false);
-    setIsLoggingOutSessions(null);
-    setSnackMessage('');
-    setNewPassword('');
-    setShowPassword(false);
-    setShowManagerPicker(false);
-  }, [memberId]);
-
-  useEffect(() => {
-    loadMemberData();
-    fetchTeamMembers();
+    // The keyed editor starts in loading state with no previous member data.
+    void Promise.resolve().then(loadMemberData);
+    void fetchTeamMembers();
   }, [loadMemberData, fetchTeamMembers]);
 
   const handleSaveProfile = async () => {
@@ -205,7 +191,8 @@ export default function MemberProfileManagementScreen() {
         return;
       }
 
-      setSnackMessage('Password updated successfully!');
+      setSessions([]);
+      setSnackMessage('Password updated. Previous devices signed out.');
       setNewPassword('');
     } catch (err: any) {
       setSnackMessage(err.message || 'Failed to update password');
@@ -233,6 +220,7 @@ export default function MemberProfileManagementScreen() {
       if (error) return setSnackMessage(parseFunctionError(error));
       if (data?.error) return setSnackMessage(data.error);
 
+      setSessions([]);
       // A temporary password: they pick their own when they sign in.
       const { error: flagError } = await supabase
         .from('profiles')
@@ -285,9 +273,14 @@ export default function MemberProfileManagementScreen() {
 
       // Force logout all sessions if deactivating
       if (!newValue) {
-        await supabase.functions.invoke('force-logout', {
-          body: { user_id: memberId },
+        const { error: logoutError } = await supabase.functions.invoke('force-logout', {
+          body: { user_id: memberId, all_devices: true },
         });
+        if (logoutError) {
+          setSnackMessage('Account deactivated. Could not sign out all devices.');
+          void loadMemberData();
+          return;
+        }
       }
 
       setSnackMessage(newValue ? 'Account activated! ✓' : 'Account deactivated & sessions terminated.');
@@ -309,7 +302,7 @@ export default function MemberProfileManagementScreen() {
 
       setSnackMessage('Session terminated successfully.');
       loadMemberData();
-    } catch (err) {
+    } catch {
       setSnackMessage('Failed to logout session');
     } finally {
       setIsLoggingOutSessions(null);
@@ -692,7 +685,7 @@ export default function MemberProfileManagementScreen() {
                   <View style={styles.sessionInfo}>
                     <Text style={styles.sessionDevice}>{session.device_info || 'Unknown device'}</Text>
                     <Text style={styles.sessionTime}>
-                      Active {formatDistanceToNow(new Date(session.last_active), { addSuffix: true })}
+                      Last refresh {formatDistanceToNow(new Date(session.last_active), { addSuffix: true })}
                     </Text>
                   </View>
                   <Pressable

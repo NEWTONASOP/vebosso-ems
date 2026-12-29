@@ -7,6 +7,7 @@ import { create } from 'zustand';
 import { Platform } from 'react-native';
 import { fetchProfileReliable, isRefreshTokenFatal } from '../lib/authProfile';
 import { registerAuthResumeHandler } from '../lib/authSessionLifecycle';
+import { loginRevoked } from '../lib/loginDevices';
 import { supabase } from '../lib/supabase';
 import { Profile, UserRole } from '../types/database';
 
@@ -24,6 +25,7 @@ interface AuthState {
 
   initialize: () => Promise<void>;
   resumeSession: () => Promise<void>;
+  endRevokedLogin: () => Promise<void>;
   signIn: (employeeId: string, password: string) => Promise<{ success: boolean; error?: string }>;
   signOut: () => Promise<void>;
   fetchProfile: (userId: string) => Promise<Profile | null>;
@@ -66,6 +68,7 @@ function applyAuthenticatedState(
 async function resolveSessionFromStorage(): Promise<{ session: Session | null; expired: boolean }> {
   const { data, error } = await supabase.auth.getSession();
   if (error && isRefreshTokenFatal(error)) return { session: null, expired: true };
+  if (data.session && await loginRevoked()) return { session: null, expired: true };
   return { session: data.session ?? null, expired: false };
 }
 
@@ -250,6 +253,8 @@ export const useAuthStore = create<AuthState>((set, get) => {
       }
     },
 
+    endRevokedLogin: () => forceSignOut('This device was signed out. Please sign in again.'),
+
     resumeSession: async () => {
       const { isAuthenticated, userId } = get();
       const { session, expired } = await resolveSessionFromStorage();
@@ -322,18 +327,6 @@ export const useAuthStore = create<AuthState>((set, get) => {
 
           applyAuthenticatedState(set, data.session, profileResult.profile);
 
-          try {
-            await supabase.from('sessions').insert({
-              user_id: data.user.id,
-              supabase_session_token: null,
-              device_info: `Mobile App`,
-              last_active: new Date().toISOString(),
-              is_active: true,
-            });
-          } catch (e) {
-            if (__DEV__) console.warn('Could not track session:', e);
-          }
-
           return { success: true };
         }
 
@@ -363,12 +356,6 @@ export const useAuthStore = create<AuthState>((set, get) => {
               .update({ expo_push_token: null } as any)
               .eq('id', userId);
           }
-
-          await supabase
-            .from('sessions')
-            .update({ is_active: false })
-            .eq('user_id', userId)
-            .eq('is_active', true);
         }
 
         // This device only — their other phones / browsers stay signed in.

@@ -2,7 +2,7 @@
 // VEBOSSO EMS — Force Logout Edge Function
 // ============================================================================
 // Endpoint: POST /force-logout
-// Body: { user_id: string, session_id?: string }
+// Body: { user_id: string, session_id?: string, all_devices?: boolean }
 // Auth: Requires owner role (validated via JWT)
 // ============================================================================
 
@@ -55,24 +55,29 @@ serve(async (req) => {
       return errorResponse('Invalid or expired token. Please sign in again.', 401, 'AUTH_INVALID');
     }
 
+    const { data: live } = await userClient.rpc('login_is_live');
+    if (live !== true) return errorResponse('Please sign in again.', 401, 'AUTH_INVALID');
+
     // Check if caller is owner
     const { data: profile, error: profileError } = await userClient
       .from('profiles')
-      .select('role')
+      .select('role, is_active')
       .eq('id', user.id)
       .single();
 
-    if (profileError || profile?.role !== 'owner') {
+    if (profileError || profile?.role !== 'owner' || !profile.is_active) {
       return errorResponse('Only owners can force logout users', 403, 'FORBIDDEN');
     }
 
     // Parse request body — separate catch for malformed JSON
     let user_id: string;
+    let allDevices = false;
     let session_id: string | undefined;
     try {
       const body = await req.json();
       user_id = body.user_id;
       session_id = body.session_id;
+      allDevices = body.all_devices === true;
     } catch {
       return errorResponse('Invalid request body. Expected JSON.', 400, 'INVALID_JSON');
     }
@@ -81,8 +86,15 @@ serve(async (req) => {
       return errorResponse('user_id is required', 400, 'VALIDATION_ERROR');
     }
 
+    const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
+    if (typeof user_id !== 'string' || !uuid.test(user_id) ||
+        (session_id !== undefined && (typeof session_id !== 'string' || !uuid.test(session_id))) ||
+        (allDevices && session_id !== undefined)) {
+      return errorResponse('Invalid device selection.', 400, 'VALIDATION_ERROR');
+    }
+
     // Prevent self-logout
-    if (user_id === user.id) {
+    if (user_id.toLowerCase() === user.id) {
       return errorResponse('You cannot force logout yourself', 400, 'SELF_LOGOUT');
     }
 
@@ -91,29 +103,20 @@ serve(async (req) => {
       auth: { autoRefreshToken: false, persistSession: false },
     });
 
-    // Sign out the target user by revoking sessions in database
-    const { error: signOutError } = await adminClient.rpc('force_logout_user', {
+    // Older builds omit the scope on account deactivation only.
+    if (!allDevices && session_id === undefined) {
+      const { data: target } = await adminClient.from('profiles')
+        .select('is_active').eq('id', user_id).single();
+      if (target?.is_active !== false) return errorResponse('Select a device.', 400, 'DEVICE_REQUIRED');
+      allDevices = true;
+    }
+    const { data: revoked, error } = await adminClient.rpc('revoke_login_device', {
       target_user_id: user_id,
+      target_session_id: session_id ?? null,
+      all_devices: allDevices,
     });
-
-    if (signOutError) {
-      console.error('Sign out error:', signOutError);
-      return errorResponse('Failed to sign out user: ' + signOutError.message, 500, 'SIGNOUT_FAILED');
-    }
-
-    // Update sessions table
-    if (session_id) {
-      await adminClient
-        .from('sessions')
-        .update({ is_active: false })
-        .eq('id', session_id);
-    } else {
-      // Deactivate all sessions for this user
-      await adminClient
-        .from('sessions')
-        .update({ is_active: false })
-        .eq('user_id', user_id);
-    }
+    if (error) return errorResponse('Could not sign out.', 500, 'SIGNOUT_FAILED');
+    if (!revoked) return errorResponse('Refresh the device list and try again.', 409, 'STALE_SESSION');
 
     return new Response(
       JSON.stringify({ success: true, message: 'User has been logged out' }),

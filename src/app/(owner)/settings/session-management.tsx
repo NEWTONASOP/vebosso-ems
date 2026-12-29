@@ -42,14 +42,7 @@ export default function SessionManagementScreen() {
   const fetchSessions = async () => {
     try {
       setFetchError(null);
-      const { data, error } = await supabase
-        .from('sessions')
-        .select(`
-          *,
-          profiles (full_name, employee_id)
-        `)
-        .eq('is_active', true)
-        .order('last_active', { ascending: false });
+      const { data, error } = await supabase.rpc('list_login_devices');
 
       if (error) throw error;
       setSessions((data || []) as unknown as SessionInfo[]);
@@ -75,7 +68,7 @@ export default function SessionManagementScreen() {
   const handleForceLogout = (session: SessionInfo) => {
     Alert.alert(
       'Force Logout',
-      `Are you sure you want to force logout ${session.profiles.full_name}?`,
+      `Sign out ${session.profiles.full_name} on ${session.device_info} only?`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -94,7 +87,7 @@ export default function SessionManagementScreen() {
                 setSnackMessage(data.error);
                 return;
               }
-              setSnackMessage(`${session.profiles.full_name} has been logged out.`);
+              setSnackMessage(`Signed out on the selected device.`);
               fetchSessions();
             } catch (e) {
               setSnackMessage('Failed to force logout. Please try again.');
@@ -156,7 +149,7 @@ export default function SessionManagementScreen() {
                           <Text style={styles.sessionDetail}>
                             {session.profiles.employee_id} • {session.device_info || 'Unknown device'}
                           </Text>
-                          <Text style={styles.sessionTime}>Active {timeAgo}</Text>
+                          <Text style={styles.sessionTime}>Last refresh {timeAgo}</Text>
                         </View>
 
                         <View style={styles.actionCol}>

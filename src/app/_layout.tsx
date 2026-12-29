@@ -12,6 +12,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { configureFonts, MD3LightTheme, PaperProvider } from 'react-native-paper';
 import 'react-native-reanimated';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { watchLogin } from '../lib/loginDevices';
 import { ErrorBoundary } from '../components/ErrorBoundary';
 import { FieldChainScope } from '../components/FieldChain';
 import { LoadingScreen } from '../components/LoadingScreen';
@@ -253,6 +254,15 @@ function AuthGuard() {
 export default function RootLayout() {
   const initialize = useAuthStore((s) => s.initialize);
   const isInitialized = useAuthStore((s) => s.isInitialized);
+
+  const loginUser = useAuthStore((s) => s.userId);
+  useEffect(() => {
+    if (!loginUser) return;
+    return watchLogin(loginUser, () => {
+      const auth = useAuthStore.getState();
+      if (auth.userId === loginUser) void auth.endRevokedLogin();
+    });
+  }, [loginUser]);
 
   const [fontsLoaded] = useFonts({
     Inter_400Regular,
